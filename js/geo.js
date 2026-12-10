@@ -1,4 +1,4 @@
-/* Utilidades geográficas: proyección local, hexágonos, punto-en-polígono,
+/* Utilidades geográficas: proyección local, punto-en-polígono,
    simplificación, carga de capas BCN (shapefile .zip / GeoJSON) y caché local. */
 'use strict';
 window.GEO = (function () {
@@ -6,35 +6,6 @@ window.GEO = (function () {
   const KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
   const toXY = (lon, lat) => [(lon - LON0) * KX, (lat - LAT0) * KY];
   const toLL = (x, y) => [x / KX + LON0, y / KY + LAT0];
-  const SQ3 = Math.sqrt(3);
-
-  // ---------- Hexágonos (orientación "pointy-top", coordenadas axiales) ----------
-  function cubeRound(q, r) {
-    let x = q, z = r, y = -x - z;
-    let rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
-    const dx = Math.abs(rx - x), dy = Math.abs(ry - y), dz = Math.abs(rz - z);
-    if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
-    return [rx, rz];
-  }
-  const hexOfXY = (x, y, s) => cubeRound((SQ3 / 3 * x - y / 3) / s, (2 / 3 * y) / s);
-  const hexOf = (lon, lat, s) => { const p = toXY(lon, lat); return hexOfXY(p[0], p[1], s); };
-  const hexCenterXY = (q, r, s) => [s * SQ3 * (q + r / 2), s * 1.5 * r];
-  const hexCenter = (q, r, s) => { const c = hexCenterXY(q, r, s); return toLL(c[0], c[1]); };
-  function hexRing(q, r, s) {
-    const c = hexCenterXY(q, r, s), ring = [];
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 180 * (60 * i - 30);
-      const ll = toLL(c[0] + s * Math.cos(a), c[1] + s * Math.sin(a));
-      ring.push([+ll[0].toFixed(6), +ll[1].toFixed(6)]);
-    }
-    ring.push(ring[0]);
-    return ring;
-  }
-  const RING1 = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-  const RING2 = [];
-  for (let dq = -2; dq <= 2; dq++) for (let dr = -2; dr <= 2; dr++) {
-    if ((Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2 === 2) RING2.push([dq, dr]);
-  }
 
   // ---------- Punto en polígono ----------
   function pipRing(pt, ring) {
@@ -251,6 +222,6 @@ window.GEO = (function () {
   const UTM18 = '+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs';
   const toUTM18 = (lon, lat) => { try { return proj4('EPSG:4326', UTM18, [lon, lat]); } catch (e) { return null; } };
 
-  return { toXY, toLL, hexOf, hexCenter, hexRing, RING1, RING2, pipGeom, bboxOf, inBox, areaKm2, centroidOf,
+  return { toXY, toLL, pipGeom, bboxOf, inBox, areaKm2, centroidOf,
     readGeoFile, extractComunas, extractSectors, IDB, toUTM18, norm };
 })();

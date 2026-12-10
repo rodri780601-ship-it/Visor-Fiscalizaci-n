@@ -12,14 +12,14 @@ LÍMITES COMUNALES (MAPOTECA BCN)
   comunal» de la Biblioteca del Congreso Nacional, reproyectadas a WGS 84 y simplificadas (~30 m).
 - Si necesita otra versión, use el botón «Límites BCN» y arrastre el .zip del shapefile.
   En la pestaña «Datos» puede volver a la capa incluida o cargar otra capa poligonal
-  (por ejemplo, distritos censales) para usarla como sectores en lugar de hexágonos.
+  (por ejemplo, distritos censales) para usarla como sectores en lugar de celdas H3.
 
 CONTENIDO
 - Filtros: período, meses, superficie, tipo de bosque, infracción, actividad, subtipo,
   origen, estado, provincia, comuna, oficina y búsqueda por N° de informe.
 - Mapa 2D con mapas base OpenStreetMap, OpenTopoMap, Esri, CARTO, Esri World Imagery y
   mosaicos Sentinel-2 anuales (EOX 2016, 2018-2025), etiquetas y sombreado opcionales.
-- Sectores (hexágonos de 1 a 6 km o polígonos cargados) con índice de prioridad ponderable,
+- Sectores (celdas H3 de resolución 6, 7 u 8, con ID H3 en todas las salidas, o polígonos cargados) con índice de prioridad ponderable,
   puntos calientes Gi*, brechas (sectores sin registros junto a focos) y focos históricos.
 - Pestaña «Satélite»:
   1) Pérdida anual de cobertura arbórea Hansen/UMD (Landsat 30 m, 2001-2025) por sector

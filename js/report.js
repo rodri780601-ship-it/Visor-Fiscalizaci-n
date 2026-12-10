@@ -39,10 +39,10 @@ window.REPORT = (function () {
     const { S, fmt, esc, dn, GI, prioColor } = c;
     return idx.map(i => {
       const s = S.sectors[i], x = S.stats[i], u = c.GEO.toUTM18(s.c[0], s.c[1]) || [];
-      return `<tr><td><span class="sw" style="background:${x.n || x.score ? prioColor(x.score) : '#c7ced6'}"></span>${esc(s.name)}</td><td>${dn(s.com)}</td><td><strong>${fmt(x.score)}</strong></td><td>${esc(x.cls)}</td><td>${x.n}</td><td>${x.rec}</td><td>${fmt(x.si, 2)}</td><td>${fmt(x.P, 1)}</td><td>${GI[x.gi || 'ns'][1]}</td><td>${x.last ?? '—'}</td><td class="mono">${u[0] ? Math.round(u[0]) + ' / ' + Math.round(u[1]) : ''}</td>${extra ? `<td>${extra(i)}</td>` : ''}</tr>`;
+      return `<tr><td><span class="sw" style="background:${x.n || x.score ? prioColor(x.score) : '#c7ced6'}"></span>${esc(s.name)}</td><td class="mono">${s.h3 || ''}</td><td>${dn(s.com)}</td><td><strong>${fmt(x.score)}</strong></td><td>${esc(x.cls)}</td><td>${x.n}</td><td>${x.rec}</td><td>${fmt(x.si, 2)}</td><td>${fmt(x.P, 1)}</td><td>${GI[x.gi || 'ns'][1]}</td><td>${x.last ?? '—'}</td><td class="mono">${u[0] ? Math.round(u[0]) + ' / ' + Math.round(u[1]) : ''}</td>${extra ? `<td>${extra(i)}</td>` : ''}</tr>`;
     }).join('');
   }
-  const SEC_HEAD = (extra) => `<thead><tr><th>Sector</th><th>Comuna</th><th>Índice</th><th>Clase</th><th>N°</th><th>Últ. 3 años</th><th>Sup. infr. (ha)</th><th>Presión vecina</th><th>Gi*</th><th>Último</th><th>Centro UTM 18S (E / N)</th>${extra ? `<th>${extra}</th>` : ''}</tr></thead>`;
+  const SEC_HEAD = (extra) => `<thead><tr><th>Sector</th><th>ID H3</th><th>Comuna</th><th>Índice</th><th>Clase</th><th>N°</th><th>Últ. 3 años</th><th>Sup. infr. (ha)</th><th>Presión vecina</th><th>Gi*</th><th>Último</th><th>Centro UTM 18S (E / N)</th>${extra ? `<th>${extra}</th>` : ''}</tr></thead>`;
 
   function recommendations(R, idxAll, c, comStat) {
     const { S, fmt, dn, MESES_L } = c, st = S.stats, out = [];
@@ -123,7 +123,7 @@ window.REPORT = (function () {
       const s = S.sectors[scope.i];
       R = S.filtered.filter(r => r._sec === scope.i); title = `Sector ${s.name} · ${dn(s.com)}`; sub = 'Informe de sector';
       idxAll = [scope.i].concat(s.nb1, s.nb2).filter(inScope);
-      const d = S.secMode === 'poly' ? 0.03 : S.hexKm * 0.03;
+      const d = S.secMode === 'poly' ? 0.03 : c.H3_INFO[S.h3Res].lado * 0.03;
       bounds = [[s.c[0] - d * 1.3, s.c[1] - d], [s.c[0] + d * 1.3, s.c[1] + d]];
     }
     const img = await c.captureMap(bounds);
@@ -149,7 +149,7 @@ window.REPORT = (function () {
     <div class="bar"><span>Informe generado desde el visor de fiscalizaciones</span><button onclick="window.print()">Imprimir / guardar PDF</button></div>
     <div class="page"><header><div class="kicker">${esc(sub)}</div><h1>${esc(title)}</h1>
     <div class="meta">Fiscalizaciones con infracción (corta no autorizada e incumplimiento del plan de manejo) · ${esc(c.META.fuente || 'Base SAFF')} · datos al ${(c.META.corte || '').split('-').reverse().join('-')} · emitido el ${today}<br>
-    Filtros: ${c.filterSummary().map(esc).join(' · ')}<br>Unidad de análisis: ${S.secMode === 'poly' ? 'polígonos cargados (' + esc(S.sectorFC._src || '') + ')' : 'hexágonos de ' + String(S.hexKm).replace('.', ',') + ' km de lado'} · Ponderación del índice: recurrencia ${S.w.rec}, superficie ${S.w.sup}, presión vecina ${S.w.pre}, actividad reciente ${S.w.act}</div></header>
+    Filtros: ${c.filterSummary().map(esc).join(' · ')}<br>Unidad de análisis: ${S.secMode === 'poly' ? 'polígonos cargados (' + esc(S.sectorFC._src || '') + ')' : 'celdas H3 resolución ' + S.h3Res + ' (≈' + String(c.H3_INFO[S.h3Res].km2).replace('.', ',') + ' km², lado ≈' + String(c.H3_INFO[S.h3Res].lado).replace('.', ',') + ' km)'} · Ponderación del índice: recurrencia ${S.w.rec}, superficie ${S.w.sup}, presión vecina ${S.w.pre}, actividad reciente ${S.w.act}</div></header>
     <div class="kpis">${kpis.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${img ? `<img class="mapimg" src="${img}" alt="Mapa del ámbito del informe">` + '<div class="note">Vista del mapa con las capas activas al momento de generar el informe.</div>' : ''}`;
 
@@ -200,8 +200,8 @@ window.REPORT = (function () {
     }
     if (c.opts.detail || scope.type === 'sector') {
       const L = R.slice().sort((a, b) => (b.f || '').localeCompare(a.f || ''));
-      H += `<h2>Anexo. Listado de fiscalizaciones (${L.length})</h2><table class="t left"><thead><tr><th>N° informe</th><th>Fecha</th><th>Comuna</th><th>Actividad</th><th>Infracción</th><th>Bosque</th><th>Ha infr.</th><th>Estado</th><th>UTM (E / N / huso)</th><th>Sector</th></tr></thead><tbody>
-        ${L.map(r => { const p = r.pts.find(p => p[0] != null); return `<tr><td>${esc(r.inf)}</td><td>${r.f ? r.f.split('-').reverse().join('-') : ''}</td><td>${dn(r.com)}</td><td>${esc(r.tf)}</td><td>${esc(r.ti)}</td><td>${esc(r.tb)}</td><td>${fmt(r.si, 2)}</td><td>${esc(r.est)}</td><td class="mono">${p ? `${fmt(p[3])} / ${fmt(p[4])} / ${p[5]}${p[6] === 'huso' ? '*' : ''}` : 'sin coord.'}</td><td>${r._sec >= 0 ? esc(S.sectors[r._sec].name) : ''}</td></tr>`; }).join('')}</tbody></table>
+      H += `<h2>Anexo. Listado de fiscalizaciones (${L.length})</h2><table class="t left"><thead><tr><th>N° informe</th><th>Fecha</th><th>Comuna</th><th>Actividad</th><th>Infracción</th><th>Bosque</th><th>Ha infr.</th><th>Estado</th><th>UTM (E / N / huso)</th><th>Sector</th><th>ID H3</th></tr></thead><tbody>
+        ${L.map(r => { const p = r.pts.find(p => p[0] != null); return `<tr><td>${esc(r.inf)}</td><td>${r.f ? r.f.split('-').reverse().join('-') : ''}</td><td>${dn(r.com)}</td><td>${esc(r.tf)}</td><td>${esc(r.ti)}</td><td>${esc(r.tb)}</td><td>${fmt(r.si, 2)}</td><td>${esc(r.est)}</td><td class="mono">${p ? `${fmt(p[3])} / ${fmt(p[4])} / ${p[5]}${p[6] === 'huso' ? '*' : ''}` : 'sin coord.'}</td><td>${r._sec >= 0 ? esc(S.sectors[r._sec].name) : ''}</td><td class="mono">${r._sec >= 0 ? S.sectors[r._sec].h3 || '' : ''}</td></tr>`; }).join('')}</tbody></table>
         <p class="note">* Huso registrado inconsistente; se ubicó con el huso alternativo.</p>`;
     }
     H += `<h2>Notas metodológicas</h2><div class="note"><p><strong>Alcance de los datos.</strong> La fuente contiene sólo fiscalizaciones <em>con infracción</em>. Un sector «sin registros» puede no haber sido fiscalizado o haberlo sido sin hallazgos; para medir cobertura de control se requiere la base completa de fiscalizaciones (incluidas las sin infracción).</p>

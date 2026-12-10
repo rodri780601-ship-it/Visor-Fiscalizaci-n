@@ -157,15 +157,13 @@
         <h3>Unidad de análisis</h3>
         <div class="row2">
           <label>Sectores <select id="secMode">
-            <option value="hex">Hexágonos</option>
+            <option value="hex">Celdas H3</option>
             <option value="poly" disabled>Polígonos cargados</option>
           </select></label>
-          <label>Tamaño (lado) <select id="hexKm">
-            <option value="1">1 km (≈2,6 km²)</option>
-            <option value="1.5">1,5 km (≈5,8 km²)</option>
-            <option value="2.5" selected>2,5 km (≈16 km²)</option>
-            <option value="4">4 km (≈42 km²)</option>
-            <option value="6">6 km (≈94 km²)</option>
+          <label>Resolución H3 <select id="h3Res">
+            <option value="6">Res 6 (≈36 km², lado ≈3,2 km)</option>
+            <option value="7" selected>Res 7 (≈5,2 km², lado ≈1,2 km)</option>
+            <option value="8">Res 8 (≈0,74 km², lado ≈0,46 km)</option>
           </select></label>
         </div>
       </div>
@@ -174,7 +172,7 @@
         <div class="weights" id="weights"></div>
         <p class="hint">El índice (0–100) combina, por sector: recurrencia (N° de fiscalizaciones con infracción), superficie infraccionada, presión de sectores vecinos y actividad reciente (últimos 3 años del período). Cada componente se normaliza respecto del sector máximo. *La pérdida satelital sólo se considera después de calcularla en la pestaña «Satélite».</p>
       </div>
-      <div class="list-head"><h3>Sectores prioritarios</h3><button class="link" id="expSectors">Exportar CSV</button></div>
+      <div class="list-head"><h3>Sectores prioritarios</h3><span><button class="link" id="expSectors">CSV</button> · <button class="link" id="expSectorsGeo">GeoJSON</button></span></div>
       <div class="plist" id="listTop"></div>
       <div class="list-head"><h3>Brechas: sin registros junto a focos</h3></div>
       <p class="hint">Sectores sin ninguna fiscalización con infracción, rodeados de sectores con infracciones. Candidatos a patrullaje preventivo.</p>
@@ -324,6 +322,7 @@
 <script src="lib/geotiff.js"></script>
 <script src="js/data.js"></script>
 <script src="js/comunas_bcn.js"></script>
+<script src="lib/h3-js.umd.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/report.js"></script>
 <script src="js/app.js"></script>

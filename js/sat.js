@@ -332,7 +332,7 @@ window.SAT = (function () {
         recs.forEach(r => { const dx = (r.lon - p.lon) * kx, dy = (r.lat - p.lat) * ky, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = r; } });
         p.near = best; p.dist = Math.sqrt(bd);
         p.hasRec = !!best && p.dist <= maxD && best.y >= yA - 1;
-        const si = V.sectorOfLL(p.lon, p.lat); p.sec = si; p.secName = si >= 0 ? S.sectors[si].name : '';
+        const si = V.sectorOfLL(p.lon, p.lat); p.sec = si; p.secName = si >= 0 ? S.sectors[si].name : ''; p.h3 = si >= 0 ? S.sectors[si].h3 || '' : '';
         p.com = si >= 0 ? S.sectors[si].com : (best ? best.com : '');
       });
       patches.sort((a, b) => b.ha - a.ha);
@@ -392,7 +392,7 @@ window.SAT = (function () {
       <dl><dt>Superficie</dt><dd><strong>${fmt(p.ha, 2)} ha</strong> (${fmt(p.sev * 100)} % severa)</dd>
       <dt>NDVI</dt><dd>${fmt(p.ndviA, 2)} → ${fmt(p.ndviB, 2)} (Δ ${fmt(p.dndvi, 2)})</dd>
       <dt>Temporadas</dt><dd>${seasonLabel(ND.yA)} vs ${seasonLabel(ND.yB)}</dd>
-      <dt>Sector</dt><dd>${esc(p.secName || '–')} ${p.com ? '· ' + dn(p.com) : ''}</dd>
+      <dt>Sector</dt><dd>${esc(p.secName || '–')} ${p.com ? '· ' + dn(p.com) : ''}</dd>${p.h3 ? `<dt>ID H3</dt><dd class="mono">${p.h3}</dd>` : ''}
       <dt>Fiscalización más cercana</dt><dd>${r ? `${esc(r.inf)} (${r.y}) a ${fmt(p.dist / 1000, 1)} km` : '–'}</dd>
       <dt>Coordenadas</dt><dd>${fmt(p.lat, 5)}, ${fmt(p.lon, 5)}</dd></dl>
       <div class="acts"><button class="btn accent" data-sw="${k}">Comparar imágenes</button><button class="btn" data-zm="${k}">Acercar</button></div></div>`);
@@ -417,12 +417,12 @@ window.SAT = (function () {
         <span class="rt">${p.hasRec ? 'reg. a<br>' + fmt(p.dist) + ' m' : 'sin<br>registro'}</span></div>`).join('') || '<div class="empty">No se detectaron parches con los umbrales actuales.</div>'}</div>`;
     $$('#ndRes .pitem').forEach(el => el.onclick = () => { const p = P[+el.dataset.k]; map.flyTo({ center: [p.lon, p.lat], zoom: 14, duration: 1300 }); map.once('moveend', () => patchPopup(+el.dataset.k)); });
     $('#ndCsv').onclick = () => {
-      const head = ['Parche', 'Latitud', 'Longitud', 'Superficie (ha)', '% severa', 'NDVI antes', 'NDVI después', 'Delta NDVI', 'Comuna', 'Sector', 'Fiscalización cercana', 'Año fiscalización', 'Distancia (m)', 'Con registro cercano', 'Temporada A', 'Temporada B'];
+      const head = ['Parche', 'Latitud', 'Longitud', 'Superficie (ha)', '% severa', 'NDVI antes', 'NDVI después', 'Delta NDVI', 'Comuna', 'Sector', 'ID H3 sector', 'Fiscalización cercana', 'Año fiscalización', 'Distancia (m)', 'Con registro cercano', 'Temporada A', 'Temporada B'];
       const n2 = (v, d) => v == null ? '' : Number(v).toFixed(d).replace('.', ',');
-      const rows = P.map(p => [p.id, n2(p.lat, 6), n2(p.lon, 6), n2(p.ha, 2), n2(p.sev * 100, 0), n2(p.ndviA, 3), n2(p.ndviB, 3), n2(p.dndvi, 3), dn(p.com), p.secName, p.near ? p.near.inf : '', p.near ? p.near.y : '', Math.round(p.dist), p.hasRec ? 'Sí' : 'No', seasonLabel(N.yA), seasonLabel(N.yB)]);
+      const rows = P.map(p => [p.id, n2(p.lat, 6), n2(p.lon, 6), n2(p.ha, 2), n2(p.sev * 100, 0), n2(p.ndviA, 3), n2(p.ndviB, 3), n2(p.dndvi, 3), dn(p.com), p.secName, p.h3, p.near ? p.near.inf : '', p.near ? p.near.y : '', Math.round(p.dist), p.hasRec ? 'Sí' : 'No', seasonLabel(N.yA), seasonLabel(N.yB)]);
       dl(`perdida_ndvi_${N.yA}_${N.yB}.csv`, '﻿' + [head].concat(rows).map(r => r.map(v => /[;"\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
     };
-    $('#ndGeo').onclick = () => dl(`perdida_ndvi_${N.yA}_${N.yB}.geojson`, JSON.stringify({ type: 'FeatureCollection', features: P.map(p => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { parche: p.id, superficie_ha: +p.ha.toFixed(2), pct_severa: Math.round(p.sev * 100), ndvi_antes: +p.ndviA.toFixed(3), ndvi_despues: +p.ndviB.toFixed(3), delta_ndvi: +p.dndvi.toFixed(3), comuna: dn(p.com), sector: p.secName, fiscalizacion_cercana: p.near ? p.near.inf : null, distancia_m: Math.round(p.dist), con_registro: p.hasRec } })) }), 'application/geo+json');
+    $('#ndGeo').onclick = () => dl(`perdida_ndvi_${N.yA}_${N.yB}.geojson`, JSON.stringify({ type: 'FeatureCollection', features: P.map(p => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { parche: p.id, superficie_ha: +p.ha.toFixed(2), pct_severa: Math.round(p.sev * 100), ndvi_antes: +p.ndviA.toFixed(3), ndvi_despues: +p.ndviB.toFixed(3), delta_ndvi: +p.dndvi.toFixed(3), comuna: dn(p.com), sector: p.secName, id_h3_sector: p.h3 || null, fiscalizacion_cercana: p.near ? p.near.inf : null, distancia_m: Math.round(p.dist), con_registro: p.hasRec } })) }), 'application/geo+json');
     $('#ndClear').onclick = () => { ['loss-pt', 'nd-ov', 'nd-box'].forEach(l => map.getLayer(l) && map.removeLayer(l)); ['nd-patches', 'nd-ov', 'nd-box'].forEach(s => map.getSource(s) && map.removeSource(s)); ND = null; $('#ndRes').innerHTML = ''; };
   }
   function dl(name, text, type) {
