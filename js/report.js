@@ -1,7 +1,8 @@
-/* Generador de informes imprimibles (región, comuna, sector) */
+/* Generador de informes imprimibles (nacional, regional, comunal y de sector) */
 'use strict';
 window.REPORT = (function () {
-  const PAL = { ti: { 'Corta no autorizada': '#257de0', 'Incumplimiento del plan': '#f47230' } };
+  // Siglas usuales de las regiones (numeración tradicional), para ejes de gráficos.
+  const SIGLA = { 15: 'XV', 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V', 13: 'RM', 6: 'VI', 7: 'VII', 16: 'XVI', 8: 'VIII', 9: 'IX', 14: 'XIV', 10: 'X', 11: 'XI', 12: 'XII' };
 
   function svgStack(labels, series, o = {}) {
     const W = o.w || 680, H = o.h || 190, pl = 34, pr = 8, pt = 14, pb = 26;
@@ -38,11 +39,11 @@ window.REPORT = (function () {
   function sectorRows(idx, c, extra) {
     const { S, fmt, esc, dn, GI, prioColor } = c;
     return idx.map(i => {
-      const s = S.sectors[i], x = S.stats[i], u = c.GEO.toUTM18(s.c[0], s.c[1]) || [];
-      return `<tr><td><span class="sw" style="background:${x.n || x.score ? prioColor(x.score) : '#c7ced6'}"></span>${esc(s.name)}</td><td class="mono">${s.h3 || ''}</td><td>${dn(s.com)}</td><td><strong>${fmt(x.score)}</strong></td><td>${esc(x.cls)}</td><td>${x.n}</td><td>${x.rec}</td><td>${fmt(x.si, 2)}</td><td>${fmt(x.P, 1)}</td><td>${GI[x.gi || 'ns'][1]}</td><td>${x.last ?? '—'}</td><td class="mono">${u[0] ? Math.round(u[0]) + ' / ' + Math.round(u[1]) : ''}</td>${extra ? `<td>${extra(i)}</td>` : ''}</tr>`;
+      const s = S.sectors[i], x = S.stats[i], u = c.GEO.toUTM(s.c[0], s.c[1]) || [];
+      return `<tr><td><span class="sw" style="background:${x.n || x.score ? prioColor(x.score) : '#c7ced6'}"></span><span class="nw">${esc(s.name)}</span></td><td class="mono">${s.h3 || ''}</td><td>${dn(s.com)}${c._multiReg ? ' <span class="note">(' + esc(c.rn(c.regOfCom(s.com))) + ')</span>' : ''}</td><td><strong>${fmt(x.score)}</strong></td><td>${esc(x.cls)}</td><td>${x.n}</td><td>${x.rec}</td><td>${fmt(x.si, 2)}</td><td>${fmt(x.P, 1)}</td><td>${GI[x.gi || 'ns'][1]}</td><td>${x.last ?? '—'}</td><td class="mono nw">${u[0] ? Math.round(u[0]) + ' / ' + Math.round(u[1]) + ' / ' + u[2] : ''}</td>${extra ? `<td>${extra(i)}</td>` : ''}</tr>`;
     }).join('');
   }
-  const SEC_HEAD = (extra) => `<thead><tr><th>Sector</th><th>ID H3</th><th>Comuna</th><th>Índice</th><th>Clase</th><th>N°</th><th>Últ. 3 años</th><th>Sup. infr. (ha)</th><th>Presión vecina</th><th>Gi*</th><th>Último</th><th>Centro UTM 18S (E / N)</th>${extra ? `<th>${extra}</th>` : ''}</tr></thead>`;
+  const SEC_HEAD = (extra) => `<thead><tr><th>Sector</th><th>ID H3</th><th>Comuna</th><th>Índice</th><th>Clase</th><th>N°</th><th>Últ. 3 años</th><th>Sup. infr. (ha)</th><th>Presión vecina</th><th>Gi*</th><th>Último</th><th>Centro UTM (E / N / huso)</th>${extra ? `<th>${extra}</th>` : ''}</tr></thead>`;
 
   function recommendations(R, idxAll, c, comStat) {
     const { S, fmt, dn, MESES_L } = c, st = S.stats, out = [];
@@ -64,7 +65,7 @@ window.REPORT = (function () {
       if (comStat.trend > 0.2) out.push(`<strong>Tendencia al alza.</strong> Los registros de ${S.y1 - 2}–${S.y1} superan en ${fmt(comStat.trend * 100)} % a los de los 3 años previos.`);
       else if (comStat.trend < -0.2) out.push(`<strong>Tendencia a la baja.</strong> Los registros de ${S.y1 - 2}–${S.y1} son ${fmt(-comStat.trend * 100)} % menores que en los 3 años previos. Contrastar con el esfuerzo de fiscalización del período.`);
     }
-    const nat = R.filter(r => r.tb === 'Bosque Nativo').length / R.length;
+    const nat = R.filter(r => r.tb === 'Bosque nativo').length / R.length;
     if (nat > 0.7) out.push(`<strong>Recurso afectado.</strong> ${fmt(nat * 100)} % de las infracciones ocurre en bosque nativo (Ley 20.283); la corta no autorizada es la infracción dominante.`);
     return out;
   }
@@ -91,7 +92,7 @@ window.REPORT = (function () {
     .rec{margin:6px 0;padding:7px 10px;background:#f4f8f5;border-left:3px solid #2f7d55;border-radius:4px;line-height:1.5}
     .mapimg{width:100%;border-radius:6px;margin:6px 0;border:1px solid #dfe4e9}
     .note{color:#5b6672;font-size:9.8px;line-height:1.5}
-    .mono{font-family:Consolas,monospace;font-size:9.8px}
+    .nw{white-space:nowrap}.mono{font-family:Consolas,monospace;font-size:9.8px}
     .bar{position:sticky;top:0;background:#1d2630;color:#fff;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;font-size:12px}
     .bar button{background:#3fae7a;border:none;color:#06150d;font-weight:700;padding:6px 12px;border-radius:5px;cursor:pointer}
     @media print{.bar{display:none}body{background:#fff}.page{padding:0;max-width:none}h2{break-after:avoid}}`;
@@ -112,12 +113,18 @@ window.REPORT = (function () {
     const { S, fmt, esc, dn, MESES, prioColor } = c, st = S.stats;
     let R, title, sub, idxAll, bounds, comStat = null;
     const inScope = i => st[i].scope;
-    if (scope.type === 'region') {
-      R = S.filtered; title = 'Región de Los Ríos'; sub = 'Informe regional comparativo por comuna';
-      idxAll = S.sectors.map((_, i) => i).filter(inScope); bounds = c.REGION_BOUNDS;
+    const allIdx = () => S.sectors.map((_, i) => i).filter(inScope);
+    c._multiReg = false;
+    if (scope.type === 'nacional') {
+      R = S.filtered; title = S.scope.nivel === 'nacional' ? 'Chile' : c.scopeTitle(); sub = 'Informe nacional · comparativo regional';
+      idxAll = allIdx(); bounds = c.scopeBounds(); comStat = null; c._multiReg = S.scope.regs.size > 1;
+    } else if (scope.type === 'region') {
+      R = S.filtered.filter(r => r.reg === scope.reg); title = c.regTitle(scope.reg); sub = 'Informe regional · comparativo comunal';
+      idxAll = allIdx().filter(i => c.regOfCom(S.sectors[i].com) === scope.reg); bounds = c.regBounds(scope.reg);
+      comStat = S.regStats[scope.reg];
     } else if (scope.type === 'comuna') {
-      R = S.filtered.filter(r => r.com === scope.com); title = 'Comuna de ' + dn(scope.com); sub = 'Informe comunal de fiscalizaciones con infracción';
-      idxAll = S.sectors.map((_, i) => i).filter(i => inScope(i) && S.sectors[i].com === scope.com); bounds = c.comBounds(scope.com);
+      R = S.filtered.filter(r => r.com === scope.com); title = 'Comuna de ' + dn(scope.com); sub = 'Informe comunal · ' + c.regTitle(c.regOfCom(scope.com));
+      idxAll = allIdx().filter(i => S.sectors[i].com === scope.com); bounds = c.comBounds(scope.com);
       comStat = S.comStats[scope.com];
     } else {
       const s = S.sectors[scope.i];
@@ -137,19 +144,19 @@ window.REPORT = (function () {
       [fmt(n), 'fiscalizaciones con infracción'], [fmt(si, 1) + ' ha', 'superficie infraccionada'],
       [fmt(sf, 1) + ' ha', 'superficie fiscalizada'], [prev ? ((rec - prev) / prev >= 0 ? '+' : '') + fmt((rec - prev) / prev * 100) + ' %' : '–', `${S.y1 - 2}–${S.y1} vs. 3 años previos`],
       [n ? fmt(R.filter(r => r.tf === 'Denuncias de Terceros').length / n * 100) + ' %' : '–', 'originadas por denuncia'],
-      [n ? fmt(R.filter(r => r.tb === 'Bosque Nativo').length / n * 100) + ' %' : '–', 'en bosque nativo'],
+      [n ? fmt(R.filter(r => r.tb === 'Bosque nativo').length / n * 100) + ' %' : '–', 'en bosque nativo'],
       [scope.type === 'sector' ? fmt(st[scope.i].score) : fmt(withN), scope.type === 'sector' ? 'índice de prioridad' : 'sectores con registros'],
       [scope.type === 'sector' ? fmt(st[scope.i].P, 1) : fmt(idxAll.length - withN), scope.type === 'sector' ? 'presión vecina' : 'sectores sin registros']
     ];
 
-    const yearChart = svgStack(years.map(String), Object.entries(PAL.ti).map(([k, col]) => ({ name: k, color: col, values: years.map(y => R.filter(r => r.y === y && r.ti === k).length) })));
+    const yearChart = svgStack(years.map(String), Object.entries(c.CAT.ti).map(([k, col]) => ({ name: k, color: col, values: years.map(y => R.filter(r => r.y === y && r.ti === k).length) })));
     const monthChart = svgStack(MESES, [{ name: 'Fiscalizaciones', color: '#5b7da3', values: MESES.map((_, i) => R.filter(r => r.m === i + 1).length) }], { h: 150 });
 
     let H = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)} – Informe de fiscalizaciones</title><style>${CSS}</style></head><body>
     <div class="bar"><span>Informe generado desde el visor de fiscalizaciones</span><button onclick="window.print()">Imprimir / guardar PDF</button></div>
     <div class="page"><header><div class="kicker">${esc(sub)}</div><h1>${esc(title)}</h1>
     <div class="meta">Fiscalizaciones con infracción (corta no autorizada e incumplimiento del plan de manejo) · ${esc(c.META.fuente || 'Base SAFF')} · datos al ${(c.META.corte || '').split('-').reverse().join('-')} · emitido el ${today}<br>
-    Filtros: ${c.filterSummary().map(esc).join(' · ')}<br>Unidad de análisis: ${S.secMode === 'poly' ? 'polígonos cargados (' + esc(S.sectorFC._src || '') + ')' : 'celdas H3 resolución ' + S.h3Res + ' (≈' + String(c.H3_INFO[S.h3Res].km2).replace('.', ',') + ' km², lado ≈' + String(c.H3_INFO[S.h3Res].lado).replace('.', ',') + ' km)'} · Ponderación del índice: recurrencia ${S.w.rec}, superficie ${S.w.sup}, presión vecina ${S.w.pre}, actividad reciente ${S.w.act}</div></header>
+    Filtros: ${c.filterSummary().map(esc).join(' · ')}<br>Alcance del visor: ${esc(c.scopeTitle())} · Unidad de análisis: ${S.secMode === 'poly' ? 'polígonos cargados (' + esc(S.sectorFC._src || '') + ')' : 'celdas H3 resolución ' + S.h3Res + ' (≈' + String(c.H3_INFO[S.h3Res].km2).replace('.', ',') + ' km², lado ≈' + String(c.H3_INFO[S.h3Res].lado).replace('.', ',') + ' km)'} · Ponderación del índice: recurrencia ${S.w.rec}, superficie ${S.w.sup}, presión vecina ${S.w.pre}, actividad reciente ${S.w.act}</div></header>
     <div class="kpis">${kpis.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${img ? `<img class="mapimg" src="${img}" alt="Mapa del ámbito del informe">` + '<div class="note">Vista del mapa con las capas activas al momento de generar el informe.</div>' : ''}`;
 
@@ -159,20 +166,32 @@ window.REPORT = (function () {
       <h3>Estacionalidad (por mes de la fiscalización)</h3>${monthChart}`;
     H += `<h2>3. Caracterización</h2><div class="grid2"><div>${tableCount(R, 'ti', 'Tipo de infracción', c)}${tableCount(R, 'tb', 'Tipo de bosque', c)}${tableCount(R, 'est', 'Estado', c)}</div><div>${tableCount(R, 'tf', 'Tipo de actividad', c)}${tableCount(R, 'ori', 'Origen', c)}${tableCount(R, 'sub', 'Subtipo', c)}</div></div>`;
 
+    let nn = 4;
+    const pctTxt = v => v != null ? fmt(v * 100) + ' %' : '–', trTxt = t => t != null ? (t >= 0 ? '+' : '') + fmt(t * 100) + ' %' : '–';
+    const comTable = cs => `<table class="t"><thead><tr><th>Comuna</th><th>Provincia</th>${c._multiReg ? '<th>Región</th>' : ''}<th>N°</th><th>Sup. infr. (ha)</th><th>/100 km²</th><th>Tendencia</th><th>Proactiva</th><th>Sectores sin reg.</th><th>Brechas</th><th>Pto. caliente</th><th>Prioridad</th></tr></thead><tbody>
+        ${cs.map(o => `<tr><td><span class="sw" style="background:${prioColor(o.prio)}"></span>${dn(o.com)}</td><td>${esc((c.CM[o.com] || [])[3] || '')}</td>${c._multiReg ? `<td>${esc(c.rn(o.reg))}</td>` : ''}<td>${o.n}</td><td>${fmt(o.si, 1)}</td><td>${o.dens != null ? fmt(o.dens, 1) : '–'}</td><td>${trTxt(o.trend)}</td><td>${pctTxt(o.pPro)}</td><td>${pctTxt(o.pEmpty)}</td><td>${o.gaps}</td><td>${o.hot}</td><td><strong>${fmt(o.prio)}</strong></td></tr>`).join('')}</tbody></table>`;
+    const notaPrio = '<p class="note">Prioridad comunal = promedio del índice de sus 3 sectores con mayor puntaje; prioridad regional = promedio de los 3 sectores con mayor puntaje de la región. Una comuna sin sectores propios («–» en sectores sin reg.: es menor que una celda H3) se evalúa con los sectores donde caen sus registros. «Proactiva» = actividades programadas + control de planes de manejo.</p>';
+    if (scope.type === 'nacional') {
+      const rs = Object.values(S.regStats).filter(g => g.scope).sort((a, b) => a.orden - b.orden);
+      H += `<h2>${nn++}. Comparativo regional</h2><table class="t"><thead><tr><th>Región</th><th>N°</th><th>%</th><th>Sup. infr. (ha)</th><th>/100 km²</th><th>Tendencia</th><th>Proactiva</th><th>Comunas con reg.</th><th>Brechas</th><th>Pto. caliente</th><th>Prioridad</th></tr></thead><tbody>
+        ${rs.map(g => `<tr><td><span class="sw" style="background:${prioColor(g.prio)}"></span>${esc(g.nombre)}</td><td>${fmt(g.n)}</td><td>${fmt(n ? g.n / n * 100 : 0, 1)}</td><td>${fmt(g.si, 1)}</td><td>${g.dens != null ? fmt(g.dens, 2) : '–'}</td><td>${trTxt(g.trend)}</td><td>${pctTxt(g.pPro)}</td><td>${g.comsW} / ${g.coms}</td><td>${g.gaps}</td><td>${g.hot}</td><td><strong>${fmt(g.prio)}</strong></td></tr>`).join('')}</tbody></table>
+        ${svgStack(rs.map(g => SIGLA[g.reg] || g.nombre.slice(0, 4)), Object.entries(c.CAT.tb).map(([k, col]) => ({ name: k, color: col, values: rs.map(g => R.filter(r => r.reg === g.reg && r.tb === k).length) })), { h: 200 })}
+        <p class="note">Regiones de norte a sur (${rs.map(g => `${SIGLA[g.reg]} = ${esc(g.nombre)}`).join('; ')}). Barras: fiscalizaciones por tipo de bosque.</p>${notaPrio}`;
+      const cs = Object.values(S.comStats).filter(o => o.scope && o.n).sort((a, b) => b.prio - a.prio).slice(0, 30);
+      H += `<h2>${nn++}. Ranking de comunas (30 con mayor prioridad)</h2>${comTable(cs)}`;
+    }
     if (scope.type === 'region') {
-      const cs = Object.values(S.comStats).filter(o => o.scope).sort((a, b) => b.prio - a.prio);
-      H += `<h2>4. Comparativo comunal</h2><table class="t"><thead><tr><th>Comuna</th><th>Provincia</th><th>N°</th><th>Sup. infr. (ha)</th><th>/100 km²</th><th>Tendencia</th><th>Proactiva</th><th>Sectores sin reg.</th><th>Brechas</th><th>Pto. caliente</th><th>Prioridad</th></tr></thead><tbody>
-        ${cs.map(o => `<tr><td><span class="sw" style="background:${prioColor(o.prio)}"></span>${dn(o.com)}</td><td>${esc(c.S.filtered.find(r => r.com === o.com)?.prov || '')}</td><td>${o.n}</td><td>${fmt(o.si, 1)}</td><td>${o.dens != null ? fmt(o.dens, 1) : '–'}</td><td>${o.trend != null ? (o.trend >= 0 ? '+' : '') + fmt(o.trend * 100) + ' %' : '–'}</td><td>${o.pPro != null ? fmt(o.pPro * 100) + ' %' : '–'}</td><td>${o.pEmpty != null ? fmt(o.pEmpty * 100) + ' %' : '–'}</td><td>${o.gaps}</td><td>${o.hot}</td><td><strong>${fmt(o.prio)}</strong></td></tr>`).join('')}</tbody></table>
-        <p class="note">Prioridad comunal = promedio del índice de sus 3 sectores con mayor puntaje. Densidad requiere los límites comunales BCN cargados. «Proactiva» = actividades programadas + control de planes de manejo.</p>`;
+      const cs = Object.values(S.comStats).filter(o => o.scope && o.reg === scope.reg).sort((a, b) => b.prio - a.prio);
+      H += `<h2>${nn++}. Comparativo comunal</h2>${comTable(cs)}${notaPrio}`;
     }
 
     if (c.opts.sectors && scope.type !== 'sector') {
-      const top = idxAll.filter(i => st[i].n > 0).sort((a, b) => st[b].score - st[a].score).slice(0, scope.type === 'region' ? 25 : 20);
+      const top = idxAll.filter(i => st[i].n > 0).sort((a, b) => st[b].score - st[a].score).slice(0, scope.type === 'comuna' ? 20 : 25);
       const gaps = idxAll.filter(i => st[i].gap).sort((a, b) => st[b].P - st[a].P).slice(0, 20);
       const old = idxAll.filter(i => st[i].old).sort((a, b) => st[b].n - st[a].n).slice(0, 15);
       const hot = idxAll.filter(i => st[i].gi && st[i].gi[0] === 'h' && st[i].n > 0).sort((a, b) => st[b].z - st[a].z).slice(0, 15);
       const cls = {}; idxAll.forEach(i => { cls[st[i].cls] = (cls[st[i].cls] || 0) + 1; });
-      const nn = scope.type === 'region' ? 5 : 4;
+      c._multiReg = scope.type === 'nacional' && S.scope.regs.size > 1;
       H += `<h2>${nn}. Análisis por sectores</h2>
         <p>El territorio se dividió en ${fmt(idxAll.length)} sectores. ${fmt(withN)} registran al menos una fiscalización con infracción y ${fmt(idxAll.length - withN)} (${fmt(idxAll.length ? (1 - withN / idxAll.length) * 100 : 0)} %) no registran ninguna.</p>
         <table class="t"><thead><tr><th>Clase de prioridad</th><th>Sectores</th></tr></thead><tbody>${['Muy alta', 'Alta', 'Media', 'Baja', 'Sin registros'].map(k => `<tr><td><span class="sw" style="background:${k === 'Sin registros' ? '#c7ced6' : prioColor({ 'Muy alta': 80, 'Alta': 50, 'Media': 30, 'Baja': 10 }[k])}"></span>${k}</td><td>${cls[k] || 0}</td></tr>`).join('')}</tbody></table>
@@ -188,7 +207,8 @@ window.REPORT = (function () {
     }
     if (S.lossAgg && S.loss) {
       const LA = S.lossAgg, ly = []; for (let y = S.loss.y0; y <= S.loss.y1; y++) ly.push(y);
-      const src = scope.type === 'region' ? LA.byYear : scope.type === 'comuna' ? (LA.byComYear[scope.com] || {}) : null;
+      let src = scope.type === 'nacional' ? LA.byYear : scope.type === 'comuna' ? (LA.byComYear[scope.com] || {}) : null;
+      if (scope.type === 'region') { src = {}; Object.entries(LA.byComYear).forEach(([com, ys]) => { if (c.regOfCom(com) === scope.reg) Object.entries(ys).forEach(([y, v]) => { src[y] = (src[y] || 0) + v; }); }); }
       const tot = scope.type === 'sector' ? st[scope.i].loss : ly.reduce((a, y) => a + (src[y] || 0), 0);
       const lnr = idxAll.filter(i => st[i].lossNoRec).sort((a, b) => st[b].loss - st[a].loss).slice(0, 20);
       const noRecHa = idxAll.reduce((a, i) => a + (st[i].n === 0 ? st[i].loss : 0), 0);
@@ -201,15 +221,16 @@ window.REPORT = (function () {
     if (c.opts.detail || scope.type === 'sector') {
       const L = R.slice().sort((a, b) => (b.f || '').localeCompare(a.f || ''));
       H += `<h2>Anexo. Listado de fiscalizaciones (${L.length})</h2><table class="t left"><thead><tr><th>N° informe</th><th>Fecha</th><th>Comuna</th><th>Actividad</th><th>Infracción</th><th>Bosque</th><th>Ha infr.</th><th>Estado</th><th>UTM (E / N / huso)</th><th>Sector</th><th>ID H3</th></tr></thead><tbody>
-        ${L.map(r => { const p = r.pts.find(p => p[0] != null); return `<tr><td>${esc(r.inf)}</td><td>${r.f ? r.f.split('-').reverse().join('-') : ''}</td><td>${dn(r.com)}</td><td>${esc(r.tf)}</td><td>${esc(r.ti)}</td><td>${esc(r.tb)}</td><td>${fmt(r.si, 2)}</td><td>${esc(r.est)}</td><td class="mono">${p ? `${fmt(p[3])} / ${fmt(p[4])} / ${p[5]}${p[6] === 'huso' ? '*' : ''}` : 'sin coord.'}</td><td>${r._sec >= 0 ? esc(S.sectors[r._sec].name) : ''}</td><td class="mono">${r._sec >= 0 ? S.sectors[r._sec].h3 || '' : ''}</td></tr>`; }).join('')}</tbody></table>
-        <p class="note">* Huso registrado inconsistente; se ubicó con el huso alternativo.</p>`;
+        ${L.map(r => { const p = r.pts.find(p => p[0] != null); return `<tr><td>${esc(r.inf)}</td><td>${r.f ? r.f.split('-').reverse().join('-') : ''}</td><td>${dn(r.com)}</td><td>${esc(r.tf)}</td><td>${esc(r.ti)}</td><td>${esc(r.tb)}</td><td>${fmt(r.si, 2)}</td><td>${esc(r.est)}</td><td class="mono">${p ? `${fmt(p[3])} / ${fmt(p[4])} / ${p[5]}${p[6] === 'huso' ? '*' : p[6] === 'otra_comuna' ? '†' : ''}` : 'sin coord.'}</td><td>${r._sec >= 0 ? esc(S.sectors[r._sec].name) : ''}</td><td class="mono">${r._sec >= 0 ? S.sectors[r._sec].h3 || '' : ''}</td></tr>`; }).join('')}</tbody></table>
+        <p class="note">* Huso registrado inconsistente con la comuna; se ubicó con el huso indicado. † Las coordenadas caen en otra comuna de Chile; se mantuvo la ubicación.</p>`;
     }
     H += `<h2>Notas metodológicas</h2><div class="note"><p><strong>Alcance de los datos.</strong> La fuente contiene sólo fiscalizaciones <em>con infracción</em>. Un sector «sin registros» puede no haber sido fiscalizado o haberlo sido sin hallazgos; para medir cobertura de control se requiere la base completa de fiscalizaciones (incluidas las sin infracción).</p>
-      <p><strong>Ubicación.</strong> Se usa el primer punto UTM válido de cada fiscalización (WGS 84). Fiscalizaciones sin coordenadas se incluyen en los totales pero no en el análisis por sector.</p>
-      <p><strong>Índice de prioridad (0–100).</strong> Suma ponderada de: recurrencia (N° de registros), superficie infraccionada, presión vecina (registros en sectores contiguos + 0,5 × segundo anillo) y actividad reciente (últimos 3 años del período). Cada componente se transforma con log(1+x) y se normaliza al máximo del área de estudio. Clases: muy alta ≥ 60, alta 40–60, media 20–40, baja &lt; 20.</p>
+      <p><strong>Ubicación.</strong> Se usa el primer punto UTM de mejor calidad de cada fiscalización (WGS 84). Cada punto se contrasta con la comuna declarada usando los polígonos completos de la BCN: si sólo cae en ella con otro huso (18, 19, 12 o 17) se corrige el huso; si cae en otra comuna de Chile se mantiene y se marca. Las fiscalizaciones sin ubicación válida se incluyen en los totales, pero no en el análisis por sector. Las coordenadas UTM de salida usan el huso que corresponde a la longitud.</p>
+      <p><strong>Sectores.</strong> ${S.secMode === 'poly' ? 'Polígonos cargados por el usuario.' : 'Celdas hexagonales H3 de resolución ' + S.h3Res + ' (≈' + String(c.H3_INFO[S.h3Res].km2).replace('.', ',') + ' km²). Cada celda tiene un ID H3 global y estable, que permite cruzarla con otras fuentes. La resolución depende del alcance filtrado en el visor: 5 para todo el país, 6 o 7 para regiones, 7 u 8 para una comuna.'}</p>
+      <p><strong>Índice de prioridad (0–100).</strong> Suma ponderada de: recurrencia (N° de registros), superficie infraccionada, presión vecina (registros en sectores contiguos + 0,5 × segundo anillo) y actividad reciente (últimos 3 años del período). Cada componente se transforma con log(1+x) y se normaliza al máximo de los sectores en alcance. Clases: muy alta ≥ 60, alta 40–60, media 20–40, baja &lt; 20.</p>
       <p><strong>Puntos calientes.</strong> Estadístico Getis-Ord Gi* sobre el N° de registros por sector con vecindad de primer orden (incluye el propio sector). Significancia 90/95/99 % para z ≥ 1,65 / 1,96 / 2,58.</p>
       <p><strong>Brecha.</strong> Sector sin registros, con al menos 3 sectores contiguos con registros y presión vecina ≥ 2.</p>
-      <p><strong>Cartografía.</strong> ${S.comunas ? 'Límites comunales: ' + esc(S.comunas._src || 'Mapoteca BCN') + '.' : 'Sin límites comunales cargados: los sectores se generaron alrededor de los registros.'} Mapa base y relieve según la configuración del visor.</p></div>
+      <p><strong>Cartografía.</strong> ${S.comunas ? 'Límites comunales y regionales: ' + esc(S.comunas._src || 'Mapoteca BCN, capa «División comunal»') + '.' : 'Sin límites comunales cargados: los sectores se generaron alrededor de los registros.'} Mapa base y relieve según la configuración del visor.</p></div>
       </div></body></html>`;
     return H;
   }

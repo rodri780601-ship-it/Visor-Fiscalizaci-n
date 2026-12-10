@@ -3,7 +3,7 @@
 'use strict';
 window.SAT = (function () {
   const V = window.__VISOR; if (!V) return {};
-  const { S, D, map, fmt, esc, dn } = V;
+  const { S, D, map, fmt, esc, dn, rn } = V;
   const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
   const GFW_ENC = (z, x, y) => `https://tiles.globalforestwatch.org/umd_tree_cover_loss/latest/tcd_30/${z}/${x}/${y}.png`;
   const GFW_MIN = 2001, GFW_MAX = 2025;
@@ -31,15 +31,6 @@ window.SAT = (function () {
     const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
     return { w: bmp.width, h: bmp.height, d: x.getImageData(0, 0, bmp.width, bmp.height).data };
   }
-  function regionBBox() {
-    if (S.comunas) {
-      let b = [Infinity, Infinity, -Infinity, -Infinity];
-      S.comunas.features.forEach(f => { const q = f._bbox || (f._bbox = GEO.bboxOf(f.geometry)); b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])]; });
-      return b;
-    }
-    const P = D.filter(r => r._has);
-    return [Math.min(...P.map(r => r.lon)) - 0.04, Math.min(...P.map(r => r.lat)) - 0.04, Math.max(...P.map(r => r.lon)) + 0.04, Math.max(...P.map(r => r.lat)) + 0.04];
-  }
 
   // =====================================================================
   // 1. Hansen/UMD – pérdida anual de cobertura arbórea
@@ -58,54 +49,115 @@ window.SAT = (function () {
     $('#gfwY0').onchange = onYears; $('#gfwY1').onchange = onYears;
     $('#gfwShow').onchange = () => map.getLayer('gfw') && map.setLayoutProperty('gfw', 'visibility', $('#gfwShow').checked ? 'visible' : 'none');
     $('#gfwOp').oninput = () => map.getLayer('gfw') && map.setPaintProperty('gfw', 'raster-opacity', +$('#gfwOp').value);
-    $('#gfwCalc').onclick = calcGFW;
+    $('#gfwCalc').onclick = planGFW;
   }
 
-  async function calcGFW() {
+  // Regiones del norte, con poca cobertura arbórea (formaciones xerofíticas): Hansen aporta poco
+  const NORTE = new Set([15, 1, 2, 3, 4]);
+  const GFW_Z = 11, GFW_N = 2 ** GFW_Z, SEG_TESELA = 0.45, CONC = 6;
+  const tX = lon => Math.floor((lon + 180) / 360 * GFW_N);
+  const tY = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * GFW_N); };
+  const tLat = t => Math.atan(Math.sinh(Math.PI * (1 - 2 * t / GFW_N))) * 180 / Math.PI;
+  const comFeat = c => S.comunas && S.comunas.features.find(f => f.properties.com === c);
+  const IDBK = reg => 'gfw-z11-reg-' + reg;
+  const tiempo = s => s < 90 ? Math.round(s) + ' s' : (s / 60).toFixed(1).replace('.', ',') + ' min';
+
+  /** Teselas z11 que tocan las comunas en alcance, agrupadas por región (una tesela de borde puede estar en dos). */
+  function gfwPlan() {
+    const porReg = new Map(), todas = new Set();
+    S.scope.coms.forEach(c => {
+      const f = comFeat(c); if (!f) return;
+      const b = f._bbox || (f._bbox = GEO.bboxOf(f.geometry)), reg = V.regOfCom(c), polys = GEO.polysOf(f.geometry);
+      const set = porReg.get(reg) || porReg.set(reg, new Set()).get(reg);
+      for (let x = tX(b[0]); x <= tX(b[2]); x++) for (let y = tY(b[3]); y <= tY(b[1]); y++) {
+        // Se descartan las teselas de la caja envolvente que no tocan el polígono (mar, otras comunas)
+        const lon0 = x / GFW_N * 360 - 180, lon1 = (x + 1) / GFW_N * 360 - 180, la0 = tLat(y + 1), la1 = tLat(y);
+        const esq = [[(lon0 + lon1) / 2, (la0 + la1) / 2], [lon0, la0], [lon1, la0], [lon0, la1], [lon1, la1]];
+        const toca = esq.some(p => GEO.pipGeom(p, f.geometry)) || polys.some(pl => pl[0].some(q => q[0] >= lon0 && q[0] <= lon1 && q[1] >= la0 && q[1] <= la1));
+        if (toca) { set.add(x + '/' + y); todas.add(x + '/' + y); }
+      }
+    });
+    return { porReg, todas };
+  }
+
+  /** Paso 1: muestra cuántas teselas hay que descargar y cuánto tardará, antes de empezar. */
+  async function planGFW() {
+    if (!S.comunas) { $('#gfwRes').innerHTML = '<p class="hint">Se requieren los límites comunales.</p>'; return; }
+    $('#gfwRes').innerHTML = '<p class="hint">Calculando las teselas necesarias…</p>';
+    const plan = gfwPlan(), regs = [...plan.porReg.keys()], cache = {};
+    for (const r of regs) { const c = await GEO.IDB.get(IDBK(r)); cache[r] = c && c.tiles ? c : { tiles: {} }; }
+    let enCache = 0; plan.todas.forEach(k => { if (regs.some(r => cache[r].tiles[k])) enCache++; });
+    const faltan = plan.todas.size - enCache, seg = faltan * SEG_TESELA;
+    const norte = regs.filter(r => NORTE.has(r));
+    $('#gfwRes').innerHTML = `<div class="plan">
+      <p><strong>Alcance:</strong> ${esc(V.scopeTitle())}<br>
+      <strong>${fmt(plan.todas.size)}</strong> teselas (z11, ≈ 30 m) · ${fmt(enCache)} ya guardadas en este navegador · <strong>${fmt(faltan)}</strong> por descargar${faltan ? ' (≈ ' + tiempo(seg) + ')' : ''}.</p>
+      ${norte.length ? `<p class="hint">⚠ ${norte.map(r => esc(rn(r))).join(', ')}: Hansen/UMD detecta mal la pérdida en formaciones xerofíticas y matorrales de baja cobertura. Úselo con cautela en el norte.</p>` : ''}
+      ${S.scope.nivel === 'nacional' ? '<p class="hint">⚠ Está calculando para todo el país. Considere filtrar una o más regiones.</p>' : ''}
+      <div class="chk-inline"><button class="btn accent" id="gfwGo">${faltan ? 'Descargar y calcular' : 'Calcular con los datos guardados'}</button><button class="btn" id="gfwNo">Cancelar</button></div></div>`;
+    $('#gfwNo').onclick = () => { $('#gfwRes').innerHTML = ''; };
+    $('#gfwGo').onclick = () => calcGFW(plan, cache);
+  }
+
+  /** Paso 2: descarga con concurrencia limitada, progreso y cancelación; guarda por región en IndexedDB. */
+  async function calcGFW(plan, cache) {
     const btn = $('#gfwCalc'); btn.disabled = true;
+    const ctl = { cancel: false };
+    $('#gfwRes').innerHTML = '<div class="chk-inline"><button class="btn" id="gfwStop">Cancelar descarga</button></div>';
+    $('#gfwStop').onclick = () => { ctl.cancel = true; $('#gfwStop').disabled = true; $('#gfwStop').textContent = 'Cancelando…'; };
     try {
-      const bb = regionBBox(), z = 11, n = 2 ** z;
-      const tx = lon => Math.floor((lon + 180) / 360 * n);
-      const ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
-      const tiles = [];
-      for (let x = tx(bb[0]); x <= tx(bb[2]); x++) for (let y = ty(bb[3]); y <= ty(bb[1]); y++) tiles.push([x, y]);
-      // Máscara regional por celdas de 0,01° (evita contar pérdida fuera de Los Ríos)
-      const cell = new Map();
-      const inRegion = (lon, lat) => {
-        if (lon < bb[0] || lon > bb[2] || lat < bb[1] || lat > bb[3]) return false;
-        if (!S.comunas) return true;
+      // Máscara: píxeles dentro de alguna comuna de Chile (celdas de 0,01°, con prefiltro por caja)
+      const feats = S.comunas.features;
+      feats.forEach(f => { f._bbox = f._bbox || GEO.bboxOf(f.geometry); });
+      const cellM = new Map();
+      const enChile = (lon, lat) => {
         const k = Math.floor(lon * 100) + ',' + Math.floor(lat * 100);
-        let v = cell.get(k);
-        if (v === undefined) {
-          const c = [(Math.floor(lon * 100) + 0.5) / 100, (Math.floor(lat * 100) + 0.5) / 100];
-          v = S.comunas.features.some(f => GEO.inBox(c, f._bbox, 0.006) && GEO.pipGeom(c, f.geometry)); cell.set(k, v);
-        }
+        let v = cellM.get(k);
+        if (v === undefined) { const c = [(Math.floor(lon * 100) + 0.5) / 100, (Math.floor(lat * 100) + 0.5) / 100]; v = feats.some(f => GEO.inBox(c, f._bbox, 0.006) && GEO.pipGeom(c, f.geometry)); cellM.set(k, v); }
         return v;
       };
-      const LON = [], LAT = [], HA = [], YR = []; let done = 0, fails = 0;
-      prog('#gfwProg', 0, `Descargando ${tiles.length} teselas…`);
-      await pool(tiles, 6, async ([x, y]) => {
+      const regsDe = {}; plan.porReg.forEach((set, r) => set.forEach(k => { (regsDe[k] = regsDe[k] || []).push(r); }));
+      const faltan = [...plan.todas].filter(k => !regsDe[k].some(r => cache[r].tiles[k]));
+      let done = 0, fails = 0; const t0 = performance.now();
+      if (faltan.length) prog('#gfwProg', 0, `Descargando ${faltan.length} teselas…`);
+      await pool(faltan, CONC, async k => {
+        if (ctl.cancel) return;
+        const [x, y] = k.split('/').map(Number);
         try {
-          const img = await decodePNG(GFW_ENC(z, x, y));
+          const img = await decodePNG(GFW_ENC(GFW_Z, x, y));
+          const LON = [], LAT = [], HA = [], YR = [];
           if (img) {
             const { w, h, d } = img;
             for (let py = 0; py < h; py++) {
-              const Y = (y + (py + 0.5) / h) / n, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180 / Math.PI;
-              const px_m = 2 * Math.PI * 6378137 * Math.cos(lat * Math.PI / 180) / (n * w), pxHa = px_m * px_m / 1e4;
+              const Y = (y + (py + 0.5) / h) / GFW_N, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * Y))) * 180 / Math.PI;
+              const px_m = 2 * Math.PI * 6378137 * Math.cos(lat * Math.PI / 180) / (GFW_N * w), pxHa = px_m * px_m / 1e4;
               for (let px = 0; px < w; px++) {
                 const o = (py * w + px) * 4, B = d[o + 2], R = d[o], A = d[o + 3];
                 if (!A || !B || !R || B > 40) continue;
-                const lon = (x + (px + 0.5) / w) / n * 360 - 180;
-                if (!inRegion(lon, lat)) continue;
+                const lon = (x + (px + 0.5) / w) / GFW_N * 360 - 180;
+                if (!enChile(lon, lat)) continue;
                 LON.push(lon); LAT.push(lat); HA.push(pxHa * R / 255); YR.push(2000 + B);
               }
             }
           }
+          const t = { lon: Float32Array.from(LON), lat: Float32Array.from(LAT), ha: Float32Array.from(HA), year: Uint16Array.from(YR) };
+          regsDe[k].forEach(r => { cache[r].tiles[k] = t; });
         } catch (e) { fails++; console.warn('GFW', x, y, e); }
-        done++; prog('#gfwProg', done / tiles.length, `Teselas ${done}/${tiles.length}`);
+        done++;
+        const el = (performance.now() - t0) / 1000;
+        prog('#gfwProg', done / faltan.length, `Teselas ${done}/${faltan.length} · quedan ≈ ${tiempo(el / done * (faltan.length - done))}`);
       });
-      if (!LON.length) throw new Error(fails ? 'No se pudieron descargar las teselas de Global Forest Watch.' : 'No se detectaron píxeles de pérdida.');
-      S.loss = { n: LON.length, lon: Float32Array.from(LON), lat: Float32Array.from(LAT), ha: Float32Array.from(HA), year: Uint16Array.from(YR), y0: S.gfwYears[0], y1: S.gfwYears[1], partial: fails > 0, tiles: tiles.length, fails };
+      // Se guarda por región también si se canceló: lo descargado no se pierde
+      if (faltan.length) for (const r of plan.porReg.keys()) { cache[r].fecha = new Date().toISOString().slice(0, 10); await GEO.IDB.set(IDBK(r), cache[r]); }
+      if (ctl.cancel) throw new Error('Descarga cancelada. Las teselas ya descargadas quedaron guardadas; vuelva a calcular para completar.');
+      // Unir las teselas del alcance (las de borde, una sola vez)
+      const parts = [];
+      plan.todas.forEach(k => { const r = regsDe[k].find(r => cache[r].tiles[k]); if (r != null) parts.push(cache[r].tiles[k]); });
+      const n = parts.reduce((a, t) => a + t.lon.length, 0);
+      if (!n) throw new Error(fails ? 'No se pudieron descargar las teselas de Global Forest Watch.' : 'No se detectaron píxeles de pérdida en el alcance.');
+      const L = { n, lon: new Float32Array(n), lat: new Float32Array(n), ha: new Float32Array(n), year: new Uint16Array(n) };
+      let o = 0; parts.forEach(t => { L.lon.set(t.lon, o); L.lat.set(t.lat, o); L.ha.set(t.ha, o); L.year.set(t.year, o); o += t.lon.length; });
+      S.loss = Object.assign(L, { y0: S.gfwYears[0], y1: S.gfwYears[1], partial: fails > 0, tiles: plan.todas.size, fails, coms: new Set(S.scope.coms) });
       V.aggregateLoss(); V.refresh(true);
       prog('#gfwProg', null);
       renderGFW();
@@ -116,7 +168,8 @@ window.SAT = (function () {
 
   let gfwChart = null;
   function renderGFW() {
-    const A = S.lossAgg; if (!A) return;
+    const A = S.lossAgg;
+    if (!A) { if (S.loss) $('#gfwRes').innerHTML = '<p class="hint">La pérdida se calculó para otro alcance. Vuelva a calcularla para las comunas filtradas (lo ya descargado se reutiliza).</p>'; return; }
     const st = S.stats, years = []; for (let y = S.loss.y0; y <= S.loss.y1; y++) years.push(y);
     const tot = years.reduce((a, y) => a + (A.byYear[y] || 0), 0);
     let noRec = 0, secNoRec = 0; st.forEach((x, i) => { if (x.scope && x.n === 0) noRec += x.loss; if (x.lossNoRec) secNoRec++; });
@@ -129,7 +182,7 @@ window.SAT = (function () {
       ${S.loss.partial ? `<p class="hint">⚠ ${S.loss.fails} de ${S.loss.tiles} teselas no se descargaron; resultados parciales.</p>` : ''}
       <div class="mini-chart"><canvas id="gfwChart"></canvas></div>
       <table class="tbl"><thead><tr><th>Comuna</th><th>Pérdida (ha)</th><th>Sin registros (ha)</th></tr></thead><tbody>
-      ${coms.map(([c, ha]) => `<tr><td>${dn(c)}</td><td>${fmt(ha, 0)}</td><td>${fmt(S.comStats[c] ? S.comStats[c].lossNoRecHa : 0, 0)}</td></tr>`).join('')}</tbody></table>
+      ${coms.slice(0, 40).map(([c, ha]) => `<tr><td>${dn(c)}</td><td>${fmt(ha, 0)}</td><td>${fmt(S.comStats[c] ? S.comStats[c].lossNoRecHa : 0, 0)}</td></tr>`).join('')}</tbody></table>
       <div class="chk-inline" style="margin-top:8px"><button class="btn" id="gfwColor">Colorear sectores por pérdida</button><button class="btn" id="gfwList">Ver sectores sin registros</button></div>
       <p class="hint">Superficie estimada desde las teselas de GFW (≈30 m). Incluye cosechas de plantaciones, incendios y otras causas: no distingue legalidad.</p>`;
     if (gfwChart) gfwChart.destroy();
@@ -276,7 +329,7 @@ window.SAT = (function () {
     try {
       if (typeof GeoTIFF === 'undefined') throw new Error('No se cargó el lector GeoTIFF.');
       const yA = +$('#ndA').value, yB = +$('#ndB').value; if (yA === yB) throw new Error('Elija temporadas distintas.');
-      const area = analysisArea(), zone = area.c[0] < -72 ? 18 : 19, epsg = 32700 + zone;
+      const area = analysisArea(), zone = GEO.utmZone(area.c[0]), epsg = 32700 + zone; // 12 Pascua, 17 Juan Fernández, 18/19 continente
       const utm = `+proj=utm +zone=${zone} +south +datum=WGS84 +units=m +no_defs`;
       const cu = proj4('EPSG:4326', utm, area.c);
       let x0 = cu[0] - area.hw, x1 = cu[0] + area.hw, y0 = cu[1] - area.hh, y1 = cu[1] + area.hh;
@@ -325,12 +378,13 @@ window.SAT = (function () {
         patches.push({ id: patches.length + 1, lon: ll[0], lat: ll[1], ha, sev: sev / cnt, dndvi: sd / cnt, ndviA: sa / cnt, ndviB: sb / cnt });
       }
       // Cruce con fiscalizaciones
-      const maxD = +$('#ndDist').value, recs = D.filter(r => r._has);
-      const kx = 111320 * Math.cos(area.c[1] * Math.PI / 180), ky = 110574;
+      const maxD = +$('#ndDist').value, [kx, ky] = GEO.mPerDeg(area.c[1]);
+      const dLon = (area.hw + 30000) / kx, dLat = (area.hh + 30000) / ky;
+      const recs = D.filter(r => r._has && Math.abs(r.lon - area.c[0]) <= dLon && Math.abs(r.lat - area.c[1]) <= dLat);
       patches.forEach(p => {
         let best = null, bd = Infinity;
         recs.forEach(r => { const dx = (r.lon - p.lon) * kx, dy = (r.lat - p.lat) * ky, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = r; } });
-        p.near = best; p.dist = Math.sqrt(bd);
+        p.near = best; p.dist = best ? GEO.haversine([p.lon, p.lat], [best.lon, best.lat]) : Infinity;
         p.hasRec = !!best && p.dist <= maxD && best.y >= yA - 1;
         const si = V.sectorOfLL(p.lon, p.lat); p.sec = si; p.secName = si >= 0 ? S.sectors[si].name : ''; p.h3 = si >= 0 ? S.sectors[si].h3 || '' : '';
         p.com = si >= 0 ? S.sectors[si].com : (best ? best.com : '');

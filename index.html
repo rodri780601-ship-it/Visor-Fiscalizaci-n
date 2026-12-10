@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Visor de fiscalizaciones con infracción · Región de Los Ríos</title>
+<title>Visor de fiscalizaciones con infracción · Chile</title>
 <link rel="stylesheet" href="lib/maplibre-gl.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -12,7 +12,7 @@
   <div class="brand">
     <button class="icon-btn only-mobile" id="btnToggleFilters" title="Filtros">☰</button>
     <div>
-      <h1>Fiscalizaciones con infracción · Región de Los Ríos</h1>
+      <h1 id="title">Fiscalizaciones con infracción · Chile</h1>
       <p class="sub" id="subtitle">Base SAFF · cargando…</p>
     </div>
   </div>
@@ -43,6 +43,7 @@
     </label>
     <button class="btn" id="btnLabels" aria-pressed="false" title="Superponer nombres de lugares y límites">Etiquetas: no</button>
     <button class="btn" id="btnShade" aria-pressed="false" title="Superponer sombreado de relieve">Sombreado: no</button>
+    <button class="btn" id="btnHome" title="Encuadrar el mapa en el alcance filtrado">Encuadrar</button>
     <button class="btn" id="btnBCN" title="Reemplazar los límites comunales">Límites BCN</button>
     <button class="icon-btn only-mobile" id="btnTogglePanel" title="Análisis">▤</button>
   </div>
@@ -82,8 +83,7 @@
 
     <section class="fgroup">
       <h3>Búsqueda</h3>
-      <input type="search" id="q" placeholder="N° informe, ID o referencia del punto">
-      <label class="chk"><input type="checkbox" id="incHuso" checked> Incluir puntos con huso corregido</label>
+      <input type="search" id="q" placeholder="N° informe o ID de fiscalización">
     </section>
   </aside>
 
@@ -119,7 +119,8 @@
         </select></label>
       </div>
       <label class="chk"><input type="checkbox" id="lyHeat"> Mapa de calor</label>
-      <label class="chk"><input type="checkbox" id="lyCom" checked> Comunas (BCN)</label>
+      <label class="chk"><input type="checkbox" id="lyReg" checked> Regiones (contorno)</label>
+      <label class="chk"><input type="checkbox" id="lyCom" checked> Comunas (BCN; contorno desde zoom 7)</label>
       <div class="sub-opts">
         <label>Relleno <select id="comFill">
           <option value="none">Sin relleno</option>
@@ -128,8 +129,13 @@
           <option value="prio">Prioridad comunal</option>
         </select></label>
       </div>
+      <label class="chk"><input type="checkbox" id="lyInsets" checked> Recuadros insulares (Pascua, Juan Fernández)</label>
     </div>
     <div class="legend card" id="legend"></div>
+    <div class="insets" id="insets" hidden>
+      <div class="inset" id="insetPascua" title="Ir a Isla de Pascua"><div class="inset-map"></div><span class="inset-l">Isla de Pascua</span></div>
+      <div class="inset" id="insetJF" title="Ir al archipiélago Juan Fernández"><div class="inset-map"></div><span class="inset-l">Juan Fernández</span></div>
+    </div>
   </main>
 
   <!-- ===================== ANÁLISIS ===================== -->
@@ -137,7 +143,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="resumen">Resumen</button>
       <button class="tab" data-tab="prioridad">Prioridades</button>
-      <button class="tab" data-tab="comunas">Comunas</button>
+      <button class="tab" data-tab="comunas">Territorio</button>
       <button class="tab" data-tab="registros">Registros</button>
       <button class="tab" data-tab="satelite">Satélite</button>
       <button class="tab" data-tab="informes">Informes</button>
@@ -160,12 +166,9 @@
             <option value="hex">Celdas H3</option>
             <option value="poly" disabled>Polígonos cargados</option>
           </select></label>
-          <label>Resolución H3 <select id="h3Res">
-            <option value="6">Res 6 (≈36 km², lado ≈3,2 km)</option>
-            <option value="7" selected>Res 7 (≈5,2 km², lado ≈1,2 km)</option>
-            <option value="8">Res 8 (≈0,74 km², lado ≈0,46 km)</option>
-          </select></label>
+          <label>Resolución H3 <select id="h3Res"></select></label>
         </div>
+        <p class="hint" id="h3Warn"></p>
       </div>
       <div class="card-in">
         <h3>Ponderación del índice de prioridad</h3>
@@ -188,7 +191,8 @@
     </section>
 
     <section class="tabpane" id="tab-comunas">
-      <p class="hint">Clic en el encabezado para ordenar. «Proactiva» = actividades programadas + control de planes de manejo (no originadas por denuncia).</p>
+      <div class="seg" id="tblMode"><button data-m="com" class="on">Comunas</button><button data-m="reg">Regiones</button></div>
+      <p class="hint">Clic en el encabezado para ordenar. En «Regiones», clic en el nombre para filtrar esa región. «Proactiva» = actividades programadas + control de planes de manejo (no originadas por denuncia).</p>
       <div class="table-wrap"><table class="tbl" id="tblCom"></table></div>
     </section>
 
@@ -209,7 +213,8 @@
         </div>
         <label class="chk"><input type="checkbox" id="gfwShow"> Mostrar píxeles de pérdida en el mapa</label>
         <label class="sub-l">Opacidad <input type="range" id="gfwOp" min="0.2" max="1" step="0.05" value="0.9"></label>
-        <button class="btn accent block" id="gfwCalc">Calcular pérdida por sector y comuna</button>
+        <button class="btn accent block" id="gfwCalc">Calcular pérdida para el alcance filtrado</button>
+        <p class="hint">Sólo se descargan las teselas de las regiones o comunas filtradas. Antes de empezar se indica cuántas son y cuánto tardarán; lo descargado queda guardado en este navegador por región.</p>
         <div class="progress" id="gfwProg" hidden><div></div><span></span></div>
         <div id="gfwRes"></div>
       </div>
@@ -283,7 +288,9 @@
         <h3>Notas metodológicas</h3>
         <ul class="hint ul">
           <li><strong>Importante:</strong> la planilla incluye sólo fiscalizaciones <em>con infracción</em> (corta no autorizada o incumplimiento del plan). Un sector «sin registros» puede no haberse fiscalizado o haberse fiscalizado sin hallazgos. Para distinguir ambos casos se requiere la base completa de fiscalizaciones.</li>
-          <li>Ubicación: primer punto UTM válido de cada fiscalización (WGS 84, huso 18 o 19). Los puntos con huso evidentemente cruzado se corrigieron y quedan marcados.</li>
+          <li>Ubicación: primer punto UTM de mejor calidad de cada fiscalización (WGS 84). Cada punto se contrasta con la comuna declarada usando los polígonos completos de la BCN: si sólo cae en ella con otro huso (18, 19, 12 o 17), se corrige el huso; si cae en otra comuna de Chile, se mantiene y se marca.</li>
+          <li>Sectores: celdas hexagonales H3 (Uber, licencia Apache 2.0). La resolución depende del alcance: 5 (≈253 km²) para todo el país, 6 o 7 para una o más regiones y 7 u 8 para una comuna. Cada celda tiene un ID H3 global y estable.</li>
+          <li>Coordenadas UTM de salida: huso según la longitud (12 en Isla de Pascua, 17 en Juan Fernández, 18 o 19 en el continente).</li>
           <li>Puntos calientes: estadístico Getis-Ord Gi* sobre el N° de registros por sector, con vecindad de primer orden. Confianza 90/95/99 % para z ≥ 1,65 / 1,96 / 2,58.</li>
           <li>Presión vecina: registros en sectores contiguos (primer anillo) + 0,5 × segundo anillo.</li>
           <li>Fuentes satelitales (gratuitas, sin clave): Hansen/UMD/Google/USGS/NASA Global Forest Change vía Global Forest Watch (CC BY 4.0); Sentinel-2 L2A de Copernicus servido por AWS/Element 84 Earth Search; mosaicos Sentinel-2 cloudless de EOX (2016 CC BY 4.0; 2018 en adelante CC BY-NC-SA 4.0, uso no comercial).</li>
@@ -308,7 +315,7 @@
       <input type="file" id="fileGeo" accept=".zip,.geojson,.json">
       <span>Arrastre el archivo o haga clic para elegirlo</span>
     </label>
-    <p class="hint" id="dlgMsg">El visor filtra automáticamente las 12 comunas de Los Ríos y guarda la capa en este navegador para las próximas sesiones.</p>
+    <p class="hint" id="dlgMsg">El visor reconoce automáticamente las comunas de Chile y guarda la capa en este navegador para las próximas sesiones.</p>
     <div class="dlg-actions"><button class="btn" value="close">Cerrar</button></div>
   </form>
 </dialog>
@@ -321,7 +328,9 @@
 <script src="lib/shp.min.js"></script>
 <script src="lib/geotiff.js"></script>
 <script src="js/data.js"></script>
+<script src="js/data_loader.js"></script>
 <script src="js/comunas_bcn.js"></script>
+<script src="js/regiones_bcn.js"></script>
 <script src="lib/h3-js.umd.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/report.js"></script>

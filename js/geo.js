@@ -1,11 +1,16 @@
-/* Utilidades geográficas: proyección local, punto-en-polígono,
-   simplificación, carga de capas BCN (shapefile .zip / GeoJSON) y caché local. */
+/* Utilidades geográficas (válidas para todo Chile): distancias y áreas esféricas, punto en polígono,
+   simplificación, UTM con huso según la longitud, carga de capas BCN (shapefile .zip / GeoJSON) y caché local. */
 'use strict';
 window.GEO = (function () {
-  const LAT0 = -40.0, LON0 = -72.6;
-  const KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
-  const toXY = (lon, lat) => [(lon - LON0) * KX, (lat - LAT0) * KY];
-  const toLL = (x, y) => [x / KX + LON0, y / KY + LAT0];
+  const R = 6371008.8, RAD = Math.PI / 180;
+  /** Distancia en metros entre dos puntos [lon, lat] (haversine). */
+  function haversine(a, b) {
+    const dLat = (b[1] - a[1]) * RAD, dLon = (b[0] - a[0]) * RAD;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  /** Metros por grado de longitud y de latitud a una latitud dada (para distancias cortas). */
+  const mPerDeg = lat => [111320 * Math.cos(lat * RAD), 110574];
 
   // ---------- Punto en polígono ----------
   function pipRing(pt, ring) {
@@ -35,13 +40,13 @@ window.GEO = (function () {
     return [a, b, c, d];
   }
   const inBox = (pt, b, m = 0) => pt[0] >= b[0] - m && pt[0] <= b[2] + m && pt[1] >= b[1] - m && pt[1] <= b[3] + m;
+  /** Área esférica de un anillo [lon, lat] en km² (fórmula de Chamberlain y Duquette). */
   function ringAreaKm2(ring) {
     let s = 0;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = toXY(ring[j][0], ring[j][1]), b = toXY(ring[i][0], ring[i][1]);
-      s += a[0] * b[1] - b[0] * a[1];
+      s += (ring[i][0] - ring[j][0]) * RAD * (2 + Math.sin(ring[j][1] * RAD) + Math.sin(ring[i][1] * RAD));
     }
-    return Math.abs(s / 2) / 1e6;
+    return Math.abs(s * R * R / 2) / 1e6;
   }
   function areaKm2(g) {
     let t = 0;
@@ -95,9 +100,9 @@ window.GEO = (function () {
     if (Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90) return fc;
     if (Math.abs(c[0]) > 5e6 && Math.abs(c[1]) > 3e6) { // Web Mercator
       fn = p => [p[0] / 6378137 * 180 / Math.PI, (2 * Math.atan(Math.exp(p[1] / 6378137)) - Math.PI / 2) * 180 / Math.PI];
-    } else if (c[0] > 1e5 && c[0] < 1e6 && c[1] > 3e6) { // UTM sur (se asume huso 18, WGS84/SIRGAS)
-      const utm = '+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs';
-      fn = p => proj4(utm, 'EPSG:4326', [p[0], p[1]]);
+    } else if (c[0] > 1e5 && c[0] < 1e6 && c[1] > 3e6) { // UTM sur sin .prj: se asume huso 19 (Chile central) salvo que se indique otro
+      const zona = +(fc._husoUTM || 19);
+      fn = p => proj4(utmDef(zona), 'EPSG:4326', [p[0], p[1]]);
     }
     if (!fn) return fc;
     fc.features.forEach(x => { if (x.geometry) x.geometry = mapCoords(x.geometry, fn); });
@@ -142,8 +147,9 @@ window.GEO = (function () {
     return ensureWGS84(fc);
   }
 
-  /** Extrae las comunas de Los Ríos de una capa comunal nacional (BCN u otra). */
-  function extractComunas(fc, comunaList) {
+  /** Reconoce las comunas de una capa comunal (BCN u otra) y les asigna los datos de la cartografía incluida.
+      comunaList: claves normalizadas de las comunas conocidas; meta: window.COMUNAS_META. */
+  function extractComunas(fc, comunaList, meta) {
     const keys = Object.keys(fc.features[0].properties || {});
     let best = null, bestHits = 0;
     for (const k of keys) {
@@ -151,21 +157,22 @@ window.GEO = (function () {
       for (const f of fc.features) { const m = matchName(f.properties[k], comunaList); if (m) hit.add(m); }
       if (hit.size > bestHits) { bestHits = hit.size; best = k; }
     }
-    if (!best || bestHits < 3) throw new Error('No se reconocieron comunas de Los Ríos en el archivo. Verifique que sea la capa de división comunal.');
+    if (!best || bestHits < 3) throw new Error('No se reconocieron comunas de Chile en el archivo. Verifique que sea la capa de división comunal.');
     // Agrupar por comuna (pueden venir varias partes)
     const by = {};
     for (const f of fc.features) {
       const m = matchName(f.properties[best], comunaList); if (!m) continue;
-      // Control geográfico: la parte debe estar en el entorno de Los Ríos
+      // Control geográfico: la parte debe estar en Chile (continental o insular)
       const bb = bboxOf(f.geometry);
-      if (!(bb[0] > -75 && bb[2] < -70.5 && bb[1] > -41.5 && bb[3] < -38.5)) continue;
+      if (!(bb[0] > -110 && bb[2] < -66 && bb[1] > -57 && bb[3] < -17)) continue;
       (by[m] = by[m] || []).push(f.geometry);
     }
     const feats = Object.entries(by).map(([com, gs]) => {
       const coords = [];
       gs.forEach(g => polysOf(g).forEach(p => coords.push(p)));
       const geom = simplifyGeom({ type: 'MultiPolygon', coordinates: coords }, 0.0004);
-      return { type: 'Feature', properties: { com, area: +areaKm2(geom).toFixed(1) }, geometry: geom };
+      const m = (meta && meta[com]) || [com, com.slice(0, 3), 0, ''];
+      return { type: 'Feature', properties: { com, nombre: m[0], abr: m[1], codregion: m[2], provincia: m[3], area: +areaKm2(geom).toFixed(1) }, geometry: geom };
     });
     return { type: 'FeatureCollection', features: feats, _field: best, _found: feats.length };
   }
@@ -189,7 +196,7 @@ window.GEO = (function () {
       if (!com) continue;
       out.push({ type: 'Feature', properties: { name: String(f.properties[nameK] ?? 'Sector'), com, area: +areaKm2(g).toFixed(2) }, geometry: g });
     }
-    if (!out.length) throw new Error('Ningún polígono de la capa cae dentro de las comunas de Los Ríos.');
+    if (!out.length) throw new Error('Ningún polígono de la capa cae dentro de una comuna reconocida.');
     return { type: 'FeatureCollection', features: out, _field: nameK };
   }
 
@@ -199,7 +206,7 @@ window.GEO = (function () {
     open() {
       return new Promise((res, rej) => {
         try {
-          const r = indexedDB.open('visor-fiscalizaciones-losrios', 1);
+          const r = indexedDB.open('visor-fiscalizaciones-chile', 1);
           r.onupgradeneeded = () => r.result.createObjectStore('kv');
           r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
         } catch (e) { rej(e); }
@@ -219,9 +226,15 @@ window.GEO = (function () {
     del(k) { return this.tx('readwrite', s => s.delete(k)); }
   };
 
-  const UTM18 = '+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs';
-  const toUTM18 = (lon, lat) => { try { return proj4('EPSG:4326', UTM18, [lon, lat]); } catch (e) { return null; } };
+  // ---------- UTM con huso según la longitud ----------
+  /** Huso UTM: 12 en Isla de Pascua, 17 en Juan Fernández, 18 o 19 en el continente. */
+  const utmZone = lon => Math.floor((lon + 180) / 6) + 1;
+  const utmDef = z => '+proj=utm +zone=' + z + ' +south +datum=WGS84 +units=m +no_defs';
+  /** [este, norte, huso] en UTM WGS84 sur, con el huso que corresponde a la longitud (o el indicado). */
+  const toUTM = (lon, lat, zona) => { const z = zona || utmZone(lon); try { const p = proj4('EPSG:4326', utmDef(z), [lon, lat]); return [p[0], p[1], z]; } catch (e) { return null; } };
+  /** Texto «E 652.820 · N 5.578.158 (huso 18S)». */
+  const fmtUTM = (lon, lat) => { const u = toUTM(lon, lat); return u ? 'E ' + Math.round(u[0]).toLocaleString('es-CL') + ' · N ' + Math.round(u[1]).toLocaleString('es-CL') + ' (huso ' + u[2] + 'S)' : '–'; };
 
-  return { toXY, toLL, pipGeom, bboxOf, inBox, areaKm2, centroidOf,
-    readGeoFile, extractComunas, extractSectors, IDB, toUTM18, norm };
+  return { haversine, mPerDeg, pipGeom, bboxOf, inBox, areaKm2, centroidOf, polysOf, simplifyGeom,
+    readGeoFile, extractComunas, extractSectors, IDB, utmZone, utmDef, toUTM, fmtUTM, norm, matchName };
 })();
