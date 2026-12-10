@@ -1,0 +1,44 @@
+VISOR DE FISCALIZACIONES CON INFRACCIÓN · REGIÓN DE LOS RÍOS
+============================================================
+
+CÓMO ABRIRLO
+- Descomprima la carpeta y abra index.html con doble clic (Chrome, Edge o Firefox recientes).
+- Requiere internet para los mapas base, las imágenes satelitales y el análisis NDVI.
+  Las librerías (MapLibre, Chart.js, proj4, shpjs, geotiff.js) van incluidas en /lib.
+- También puede publicarse tal cual en cualquier servidor web (GitHub Pages, intranet).
+
+LÍMITES COMUNALES (MAPOTECA BCN)
+- Ya vienen incluidos (js/comunas_bcn.js): las 12 comunas de Los Ríos de la capa «División
+  comunal» de la Biblioteca del Congreso Nacional, reproyectadas a WGS 84 y simplificadas (~30 m).
+- Si necesita otra versión, use el botón «Límites BCN» y arrastre el .zip del shapefile.
+  En la pestaña «Datos» puede volver a la capa incluida o cargar otra capa poligonal
+  (por ejemplo, distritos censales) para usarla como sectores en lugar de hexágonos.
+
+CONTENIDO
+- Filtros: período, meses, superficie, tipo de bosque, infracción, actividad, subtipo,
+  origen, estado, provincia, comuna, oficina y búsqueda por N° de informe.
+- Mapa 2D con mapas base OpenStreetMap, OpenTopoMap, Esri, CARTO, Esri World Imagery y
+  mosaicos Sentinel-2 anuales (EOX 2016, 2018-2025), etiquetas y sombreado opcionales.
+- Sectores (hexágonos de 1 a 6 km o polígonos cargados) con índice de prioridad ponderable,
+  puntos calientes Gi*, brechas (sectores sin registros junto a focos) y focos históricos.
+- Pestaña «Satélite»:
+  1) Pérdida anual de cobertura arbórea Hansen/UMD (Landsat 30 m, 2001-2025) por sector
+     y comuna, cruzada con los sectores sin fiscalizaciones.
+  2) Comparación antes/después con deslizador sobre mosaicos Sentinel-2.
+  3) Detección de caídas de NDVI con escenas Sentinel-2 L2A (10 m) en el área visible,
+     con parches clasificados según tengan o no una fiscalización cercana.
+- Informes imprimibles (región, comuna, sector) y exportación CSV / GeoJSON.
+
+ACTUALIZAR LOS DATOS
+- Con una planilla nueva del mismo formato (hojas «Detalle» y «Coordenadas»):
+    pip install pandas openpyxl pyproj
+    python herramientas/generar_datos.py planilla.xlsx js/data.js
+
+ADVERTENCIAS
+- La planilla contiene sólo fiscalizaciones CON infracción: un sector sin registros puede no
+  haber sido fiscalizado o haberlo sido sin hallazgos.
+- 17 puntos tenían el huso UTM cruzado (18/19) y se ubicaron con el huso alternativo;
+  1 punto con norte fuera de rango y 7 fiscalizaciones sin coordenadas no se mapean.
+- 38 puntos caen fuera de la comuna declarada en la planilla (listado exportable en «Datos»).
+- Las alertas satelitales indican cambios de cobertura (cosechas autorizadas, incendios,
+  etc.), no infracciones. Úselas para priorizar verificaciones.
