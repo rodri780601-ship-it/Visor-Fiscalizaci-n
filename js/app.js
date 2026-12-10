@@ -197,8 +197,8 @@
       const add = (cell, com) => {
         let i = key.get(cell); if (i != null) return i;
         i = secs.length; key.set(cell, i);
-        const ll = h3.cellToLatLng(cell);
-        secs.push({ i, kind: 'hex', h3: cell, com, c: [ll[1], ll[0]], area: h3.cellArea(cell, 'km2'), nb1: [], nb2: [] });
+        const cc = cellInfo(cell);
+        secs.push({ i, kind: 'hex', h3: cell, com, c: cc.c, area: cc.area, _geom: cc.geom, nb1: [], nb2: [] });
         return i;
       };
       S.secKey = key;
@@ -229,9 +229,10 @@
       D.forEach(r => { if (r._has) { const j = key.get(cellOf(r)); r._sec = j == null ? -1 : j; } });
       // Vecindad precalculada una sola vez: anillo 1 y anillo 2 (sólo celdas existentes)
       secs.forEach(x => {
-        const d1 = h3.gridDisk(x.h3, 1), s1 = new Set(d1);
-        for (const c of d1) { if (c === x.h3) continue; const j = key.get(c); if (j != null) x.nb1.push(j); }
-        for (const c of h3.gridDisk(x.h3, 2)) { if (s1.has(c)) continue; const j = key.get(c); if (j != null) x.nb2.push(j); }
+        const cc = cellInfo(x.h3);
+        if (!cc.r1) { const d1 = h3.gridDisk(x.h3, 1), s1 = new Set(d1); cc.r1 = d1.filter(c => c !== x.h3); cc.r2 = h3.gridDisk(x.h3, 2).filter(c => !s1.has(c)); }
+        for (const c of cc.r1) { const j = key.get(c); if (j != null) x.nb1.push(j); }
+        for (const c of cc.r2) { const j = key.get(c); if (j != null) x.nb2.push(j); }
       });
       T.vecinos = Math.round(performance.now() - t0) - T.cobertura;
       // Comuna de celdas sin asignar: mayoría de sus registros (comuna según coordenadas), luego de sus vecinos
@@ -270,11 +271,21 @@
     }
     return (cache[res] = out);
   }
+  // Caché por celda H3 (centro, área, geometría y anillos de vecinos): se reutiliza entre reconstrucciones de la grilla
+  const CELL = new Map();
+  function cellInfo(cell) {
+    let o = CELL.get(cell);
+    if (!o) {
+      const ll = h3.cellToLatLng(cell), b = h3.cellToBoundary(cell, true); b.push(b[0]);
+      o = { c: [ll[1], ll[0]], area: h3.cellArea(cell, 'km2'), geom: { type: 'Polygon', coordinates: [b] }, r1: null, r2: null };
+      CELL.set(cell, o);
+    }
+    return o;
+  }
   /** Geometría GeoJSON del sector (celda H3 con anillo cerrado, en caché). */
   function secGeom(sec) {
     if (sec.kind !== 'hex') return sec.geom;
-    if (!sec._geom) { const b = h3.cellToBoundary(sec.h3, true); b.push(b[0]); sec._geom = { type: 'Polygon', coordinates: [b] }; }
-    return sec._geom;
+    return sec._geom || (sec._geom = cellInfo(sec.h3).geom);
   }
   function sectorOfLL(lon, lat) {
     if (S.secMode === 'poly' && S.sectorFC) {
@@ -484,13 +495,13 @@
   const readyPoll = setInterval(() => { onReady(); if (ready) clearInterval(readyPoll); }, 250);
   function setupLayers() {
     map.addSource('regiones', { type: 'geojson', data: window.REGIONES_BCN || emptyFC() });
-    map.addSource('comunas', { type: 'geojson', data: emptyFC() });
+    map.addSource('comunas', { type: 'geojson', data: emptyFC(), promoteId: 'com' });   // relleno por feature-state
     map.addSource('sectors', { type: 'geojson', data: emptyFC() });
     // Puntos agrupados en clústeres a zoom bajo; individuales desde zoom 10
     map.addSource('recs', { type: 'geojson', data: emptyFC(), cluster: true, clusterMaxZoom: 9, clusterRadius: 42 });
     map.addSource('recs-heat', { type: 'geojson', data: emptyFC() });
     map.addSource('sel', { type: 'geojson', data: emptyFC() });
-    map.addLayer({ id: 'com-fill', type: 'fill', source: 'comunas', paint: { 'fill-color': ['coalesce', ['get', 'col'], '#000'], 'fill-opacity': ['case', ['get', 'has'], 0.45, 0] } });
+    map.addLayer({ id: 'com-fill', type: 'fill', source: 'comunas', paint: { 'fill-color': ['coalesce', ['feature-state', 'col'], '#000'], 'fill-opacity': ['case', ['boolean', ['feature-state', 'has'], false], 0.45, 0] } });
     map.addLayer({ id: 'sec-empty', type: 'fill', source: 'sectors', filter: ['==', ['get', 'on'], 0], paint: { 'fill-color': '#8a96a3', 'fill-opacity': 0.10, 'fill-outline-color': 'rgba(160,170,180,0.3)' } });
     map.addLayer({ id: 'sec-flat', type: 'fill', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 13, 0.5] } });
     map.addLayer({ id: 'sec-line', type: 'line', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'line-color': 'rgba(13,18,24,0.55)', 'line-width': 0.6 } });
@@ -592,7 +603,7 @@
       properties: { i: r._i, si: r.si, col: S.ptColor === 'y' ? ramp(RAMP_Y, (r.y - S.y0) / yr) : ((CAT[S.ptColor] || {})[r[S.ptColor]] || C.neutral) } });
     clearClusterMarkers();
     map.getSource('recs').setData({ type: 'FeatureCollection', features: pf });
-    map.getSource('recs-heat').setData({ type: 'FeatureCollection', features: pf });
+    if ($('#lyHeat').checked) map.getSource('recs-heat').setData({ type: 'FeatureCollection', features: pf });   // oculto: no se envía
     updateInsets(pf);
     // Sectores
     let mxN = 1, mxLoss = 1; for (const x of st) if (x.scope) { if (x.n > mxN) mxN = x.n; if (x.loss > mxLoss) mxLoss = x.loss; }
@@ -614,10 +625,12 @@
       const cs = S.comStats, vals = Object.values(cs).filter(o => o.scope);
       const metric = o => S.comFill === 'dens' ? o.dens : S.comFill === 'n' ? o.n : S.comFill === 'prio' ? o.prio : null;
       const mx = Math.max(1e-9, ...vals.map(o => metric(o) || 0));
-      map.getSource('comunas').setData({ type: 'FeatureCollection', features: S.comunas.features.map(f => {
+      // La geometría (~3 MB) se envía al mapa sólo cuando cambia la capa; el color va por feature-state
+      if (S._comEnviadas !== S.comunas) { map.getSource('comunas').setData(S.comunas); S._comEnviadas = S.comunas; }
+      S.comunas.features.forEach(f => {
         const o = cs[f.properties.com], v = o && o.scope ? metric(o) : null;
-        return { type: 'Feature', geometry: f.geometry, properties: { com: f.properties.com, has: S.comFill !== 'none' && v != null, col: v == null ? '#000' : S.comFill === 'prio' ? prioColor(v) : ramp(RAMP_N, v / mx) } };
-      }) });
+        map.setFeatureState({ source: 'comunas', id: f.properties.com }, { has: S.comFill !== 'none' && v != null, col: v == null ? '#000' : S.comFill === 'prio' ? prioColor(v) : ramp(RAMP_N, v / mx) });
+      });
     }
     const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
     vis('pts', $('#lyPts').checked); vis('clusters', $('#lyPts').checked); vis('heat', $('#lyHeat').checked);
@@ -839,8 +852,9 @@
       else if (nf === 1) inc(fail, r[fail]);
     }
     GROUPS.forEach(([k]) => {
+      const byStr = new Map(); cnt[k].forEach((c, v) => byStr.set(String(v), c));   // búsqueda por texto, sin find() por opción
       $$(`#groups .fgroup[data-g="${k}"] .opt`).forEach(o => {
-        const v = o.querySelector('input').value, c = cnt[k].get(groupValues[k].find(x => String(x) === v)) || 0;
+        const c = byStr.get(o.querySelector('input').value) || 0;
         o.querySelector('.c').textContent = fmt(c); o.classList.toggle('zero', c === 0);
       });
     });
@@ -1208,5 +1222,18 @@
   $('#metaInfo').textContent = `Archivo de origen: ${META.archivo || ''}. Fecha de corte: ${META.corte || ''}. Datos generados el ${META.generado || '–'}.`;
   initFilters(); initCharts(); initWeights();
   refresh();
+  // Precálculo en segundo plano de la cobertura regional (res 6) y de sus vecindades, para que el primer cambio
+  // de región no espere ~0,5 s. Trabaja en tramos cortos cuando el navegador está ocioso.
+  (function precalentar() {
+    const idle = window.requestIdleCallback || (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 50));
+    const feats = (S.comunas && S.comunas.features) || []; let k = 0;
+    const paso = dl => {
+      while (k < feats.length && dl.timeRemaining() > 2) {
+        for (const c of coverCells(feats[k++], 6)) { const cc = cellInfo(c); if (!cc.r1) { const d1 = h3.gridDisk(c, 1), s1 = new Set(d1); cc.r1 = d1.filter(x => x !== c); cc.r2 = h3.gridDisk(c, 2).filter(x => !s1.has(x)); } }
+      }
+      if (k < feats.length) idle(paso);
+    };
+    idle(paso);
+  })();
   window.__VISOR = { gfwUrl, H3_INFO, secGeom, S, D, CM, REG, REG_ORDER, map, refresh, rebuild, aggregateLoss, sectorOfLL, flyToSector, showPopup, dn, rn, regTitle, regOfCom, fmt, esc, comBounds, regBounds, scopeBounds, CHILE_BOUNDS, RASTER, setBasemap, switchTab, COMUNAS, updateMap, scopeTitle };
 })();

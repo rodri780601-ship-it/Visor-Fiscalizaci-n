@@ -1,44 +1,78 @@
-VISOR DE FISCALIZACIONES CON INFRACCIÓN · REGIÓN DE LOS RÍOS
-============================================================
+VISOR DE FISCALIZACIONES CON INFRACCIÓN · CHILE
+===============================================
 
 CÓMO ABRIRLO
-- Descomprima la carpeta y abra index.html con doble clic (Chrome, Edge o Firefox recientes).
+- Abra index.html con doble clic (Chrome, Edge o Firefox recientes). No requiere instalación
+  ni servidor.
 - Requiere internet para los mapas base, las imágenes satelitales y el análisis NDVI.
-  Las librerías (MapLibre, Chart.js, proj4, shpjs, geotiff.js) van incluidas en /lib.
+  Las librerías (MapLibre, Chart.js, h3-js, proj4, shpjs, geotiff.js) van incluidas en /lib.
 - También puede publicarse tal cual en cualquier servidor web (GitHub Pages, intranet).
 
-LÍMITES COMUNALES (MAPOTECA BCN)
-- Ya vienen incluidos (js/comunas_bcn.js): las 12 comunas de Los Ríos de la capa «División
-  comunal» de la Biblioteca del Congreso Nacional, reproyectadas a WGS 84 y simplificadas (~30 m).
-- Si necesita otra versión, use el botón «Límites BCN» y arrastre el .zip del shapefile.
-  En la pestaña «Datos» puede volver a la capa incluida o cargar otra capa poligonal
-  (por ejemplo, distritos censales) para usarla como sectores en lugar de celdas H3.
-
 CONTENIDO
-- Filtros: período, meses, superficie, tipo de bosque, infracción, actividad, subtipo,
-  origen, estado, provincia, comuna, oficina y búsqueda por N° de informe.
-- Mapa 2D con mapas base OpenStreetMap, OpenTopoMap, Esri, CARTO, Esri World Imagery y
-  mosaicos Sentinel-2 anuales (EOX 2016, 2018-2025), etiquetas y sombreado opcionales.
-- Sectores (celdas H3 de resolución 6, 7 u 8, con ID H3 en todas las salidas, o polígonos cargados) con índice de prioridad ponderable,
-  puntos calientes Gi*, brechas (sectores sin registros junto a focos) y focos históricos.
+- Filtros: región (de norte a sur), provincia y comuna en cascada; período, meses, superficie,
+  tipo de bosque, infracción, actividad, subtipo, origen, estado, oficina, calidad de las
+  coordenadas y búsqueda por N° de informe. El botón «sólo» deja un único valor.
+- Mapa con vista inicial de Chile continental y recuadros para Isla de Pascua y Juan Fernández.
+  Capas de regiones (contorno), comunas (contorno desde zoom 7, relleno opcional), puntos
+  agrupados con conteo a escala nacional e individuales desde zoom 10, y mapa de calor.
+- Sectores: celdas H3 cuya resolución depende del alcance filtrado:
+    nacional            resolución 5 (≈ 253 km²)
+    una o más regiones  resolución 6 (≈ 36 km², por defecto) o 7
+    una comuna          resolución 7 (≈ 5 km², por defecto) u 8
+  Se ofrece sólo lo que no supera ~40.000 celdas. Cada sector se nombra <ABR>-<nnn> (sigla de
+  la comuna) y lleva su ID H3 en popups, CSV, GeoJSON e informes. También pueden usarse
+  polígonos propios (pestaña «Datos» › capa de sectores).
+  Índice de prioridad ponderable, puntos calientes Gi*, brechas y focos históricos.
+- Pestaña «Territorio»: tabla de comunas o de regiones, ordenable; un clic filtra.
 - Pestaña «Satélite»:
-  1) Pérdida anual de cobertura arbórea Hansen/UMD (Landsat 30 m, 2001-2025) por sector
-     y comuna, cruzada con los sectores sin fiscalizaciones.
-  2) Comparación antes/después con deslizador sobre mosaicos Sentinel-2.
-  3) Detección de caídas de NDVI con escenas Sentinel-2 L2A (10 m) en el área visible,
-     con parches clasificados según tengan o no una fiscalización cercana.
-- Informes imprimibles (región, comuna, sector) y exportación CSV / GeoJSON.
+  1) Pérdida de cobertura arbórea Hansen/UMD (Landsat 30 m) para las regiones/comunas del
+     alcance: antes de descargar muestra el número de teselas y el tiempo estimado; permite
+     cancelar y guarda lo descargado por región en el navegador (IndexedDB). En el norte
+     (Arica a Coquimbo) hay poca cobertura arbórea y la señal es escasa.
+  2) Comparación antes/después con deslizador sobre mosaicos Sentinel-2 (EOX).
+  3) Caídas de NDVI con escenas Sentinel-2 L2A (10 m) en el área visible; el huso UTM se
+     calcula por longitud (12 Pascua, 17 Juan Fernández, 18 y 19 continente).
+- Informes imprimibles: nacional (comparativo regional y ranking de comunas), regional
+  (comparativo comunal), comunal y de sector.
+- Pestaña «Datos»: calidad de las coordenadas por región y CSV de los puntos con problemas.
 
 ACTUALIZAR LOS DATOS
-- Con una planilla nueva del mismo formato (hojas «Detalle» y «Coordenadas»):
-    pip install pandas openpyxl pyproj
-    python herramientas/generar_datos.py planilla.xlsx js/data.js
+Requisitos (una vez): Python 3 y
+    py -m pip install --user pandas numpy openpyxl shapely pyproj pyshp
+Los archivos de origen van en la carpeta datos/ (no se sube al repositorio):
+    datos/fiscalizaciones_nacional.xlsx   planilla SAFF (hojas «Detalle» y «Coordenadas»)
+    datos/comunas.zip                     shapefile «División comunal» de la Mapoteca BCN
+
+1) Cartografía (sólo si cambia la capa BCN; tarda ~1 min):
+    py herramientas/generar_cartografia.py datos/comunas.zip --salida js/
+   Genera js/comunas_bcn.js (346 comunas) y js/regiones_bcn.js (16 regiones), en WGS 84,
+   simplificadas (~100 m) y sin la Antártica. También crea las siglas de 3 letras por comuna.
+
+2) Fiscalizaciones (tarda ~40 s):
+    py herramientas/generar_datos.py datos/fiscalizaciones_nacional.xlsx --comunas datos/comunas.zip --salida js/
+   Genera js/data.js e imprime la calidad de las coordenadas por región. Se detiene con un
+   mensaje claro si una región o comuna de la planilla no cruza con la capa BCN: agregue el
+   alias en herramientas/comun.py (ALIAS_REGIONES / ALIAS_COMUNAS) y vuelva a ejecutar.
+   La columna «Referencia del punto» no se exporta (puede contener nombres o RUT).
+   Si regenera la cartografía, regenere también los datos (comparten el índice de comunas).
+
+Prueba de rendimiento (opcional):
+    py herramientas/datos_prueba.py --comunas datos/comunas.zip --n 50000
+   Crea prueba/data.js con datos SINTÉTICOS; ábralo con index.html?prueba.
+
+CALIDAD DE LAS COORDENADAS
+Cada punto se clasifica con los polígonos comunales completos:
+  ok           cae en su comuna declarada con el huso registrado
+  huso         cae en su comuna sólo con otro huso (18/19/12/17); se usa ese huso
+  otra_comuna  cae en Chile, pero en otra comuna; se mantiene la ubicación
+  fuera        no cae en Chile con ningún huso; no se mapea
+  sin          la fiscalización no tiene coordenadas
+El filtro «Calidad de las coordenadas» y la pestaña «Datos» permiten revisarlos.
 
 ADVERTENCIAS
 - La planilla contiene sólo fiscalizaciones CON infracción: un sector sin registros puede no
   haber sido fiscalizado o haberlo sido sin hallazgos.
-- 17 puntos tenían el huso UTM cruzado (18/19) y se ubicaron con el huso alternativo;
-  1 punto con norte fuera de rango y 7 fiscalizaciones sin coordenadas no se mapean.
-- 38 puntos caen fuera de la comuna declarada en la planilla (listado exportable en «Datos»).
+- Una comuna más pequeña que una celda H3 puede no tener sectores propios (el centro de cada
+  celda cae en una vecina); su prioridad se calcula con los sectores donde caen sus registros.
 - Las alertas satelitales indican cambios de cobertura (cosechas autorizadas, incendios,
   etc.), no infracciones. Úselas para priorizar verificaciones.

@@ -327,7 +327,8 @@
 <script src="lib/proj4.js"></script>
 <script src="lib/shp.min.js"></script>
 <script src="lib/geotiff.js"></script>
-<script src="js/data.js"></script>
+<!-- index.html?prueba carga los datos sintéticos de herramientas/datos_prueba.py (prueba/data.js) -->
+<script>document.write('<script src="' + (/[?&]prueba\b/.test(location.search) ? 'prueba/data.js' : 'js/data.js') + '"><\/script>');</script>
 <script src="js/data_loader.js"></script>
 <script src="js/comunas_bcn.js"></script>
 <script src="js/regiones_bcn.js"></script>
