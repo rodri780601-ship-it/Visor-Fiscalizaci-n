@@ -85,8 +85,17 @@
       Sin límites comunales cargados: los sectores se calculan sólo alrededor de los registros.
       <button class="link" id="bannerLoad">Cargar mapa comunal de la BCN</button>
     </div>
+    <nav class="migas" id="migas" aria-label="Alcance del mapa"></nav>
     <div class="layers card" id="layersCard">
       <h3>Capas</h3>
+      <div id="lyNacOpts">
+        <label class="sel-l">Regiones · color <select id="regFill">
+          <option value="n">N° de fiscalizaciones</option>
+          <option value="dens">Fiscalizaciones por 1.000 km²</option>
+          <option value="prio">Prioridad regional</option>
+        </select></label>
+        <label class="chk"><input type="checkbox" id="lyNacSec"> Mostrar sectores a escala nacional</label>
+      </div>
       <label class="chk"><input type="checkbox" id="lyHex" checked> Sectores</label>
       <div class="sub-opts">
         <label>Color <select id="hexColor">
@@ -112,7 +121,7 @@
       <div class="sub-opts">
         <label>Relleno <select id="comFill">
           <option value="none">Sin relleno</option>
-          <option value="dens">Fiscalizaciones por 100 km²</option>
+          <option value="dens" selected>Fiscalizaciones por 100 km²</option>
           <option value="n">N° de fiscalizaciones</option>
           <option value="prio">Prioridad comunal</option>
         </select></label>

@@ -18,6 +18,7 @@
   };
   const RAMP_PRIO = [[0, '#ffe3b3'], [25, '#ffb45e'], [50, '#f47230'], [75, '#d9381e'], [100, '#9e1a0e']];
   const RAMP_N = [[0, '#1b4f8f'], [0.25, '#2f78cf'], [0.5, '#519ced'], [0.75, '#9dc8f7'], [1, '#e3f0ff']];
+  const RAMP_COR = [[0, '#eaf3ff'], [0.25, '#a9cff7'], [0.5, '#5fa3ec'], [0.75, '#2c6fc2'], [1, '#123e78']];   // coropléticos: más oscuro = más
   const RAMP_Y = [[0, '#1b4f8f'], [0.5, '#6aabf1'], [1, '#e3f0ff']];
   const GI = { h99: ['#d9381e', 'Caliente 99 %'], h95: ['#f47230', 'Caliente 95 %'], h90: ['#ffb45e', 'Caliente 90 %'], ns: ['#5d6875', 'No significativo'], c90: ['#9dc8f7', 'Frío 90 %'], c95: ['#519ced', 'Frío 95 %'], c99: ['#1b64be', 'Frío 99 %'] };
   const CLS = [[60, 'Muy alta'], [40, 'Alta'], [20, 'Media'], [0.0001, 'Baja']];
@@ -102,7 +103,7 @@
     excl: Object.fromEntries(GROUPS.map(([k]) => [k, new Set()])),
     secMode: 'hex', h3Res: 5, scope: null, builtKey: null,
     w: { rec: 35, sup: 20, pre: 25, act: 20 },
-    hexColor: 'score', hexHeight: 'n', hexScale: 1, ptColor: 'ti', comFill: 'none', tblMode: 'com',
+    hexColor: 'score', hexHeight: 'n', hexScale: 1, ptColor: 'ti', comFill: 'dens', regFill: 'n', tblMode: 'com',
     comunas: window.COMUNAS_BCN || null, sectorFC: null,
     sectors: [], filtered: [], stats: null, comStats: null, regStats: null,
     regShown: 150, comSort: ['n', -1], regSort: ['orden', 1]
@@ -470,14 +471,17 @@
   map.on('load', onReady); map.on('styledata', () => setTimeout(onReady, 0));
   const readyPoll = setInterval(() => { onReady(); if (ready) clearInterval(readyPoll); }, 250);
   function setupLayers() {
-    map.addSource('regiones', { type: 'geojson', data: window.REGIONES_BCN || emptyFC() });
+    map.addSource('regiones', { type: 'geojson', data: window.REGIONES_BCN || emptyFC(), promoteId: 'codregion' });   // coroplético nacional por feature-state
     map.addSource('comunas', { type: 'geojson', data: emptyFC(), promoteId: 'com' });   // relleno por feature-state
     map.addSource('sectors', { type: 'geojson', data: emptyFC() });
     // Puntos agrupados en clústeres a zoom bajo; individuales desde zoom 10
+    // Dos fuentes de puntos: agrupada (alcance regional: clústeres bajo zoom 10) y sin agrupar (nacional y comunal)
     map.addSource('recs', { type: 'geojson', data: emptyFC(), cluster: true, clusterMaxZoom: 9, clusterRadius: 42 });
+    map.addSource('recs-plain', { type: 'geojson', data: emptyFC() });
     map.addSource('recs-heat', { type: 'geojson', data: emptyFC() });
     map.addSource('sel', { type: 'geojson', data: emptyFC() });
     map.addLayer({ id: 'com-fill', type: 'fill', source: 'comunas', paint: { 'fill-color': ['coalesce', ['feature-state', 'col'], '#000'], 'fill-opacity': ['case', ['boolean', ['feature-state', 'has'], false], 0.45, 0] } });
+    map.addLayer({ id: 'reg-fill', type: 'fill', source: 'regiones', paint: { 'fill-color': ['coalesce', ['feature-state', 'col'], '#000'], 'fill-opacity': ['case', ['boolean', ['feature-state', 'has'], false], 0.72, 0] } });
     map.addLayer({ id: 'sec-empty', type: 'fill', source: 'sectors', filter: ['==', ['get', 'on'], 0], paint: { 'fill-color': '#8a96a3', 'fill-opacity': 0.10, 'fill-outline-color': 'rgba(160,170,180,0.3)' } });
     map.addLayer({ id: 'sec-flat', type: 'fill', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 13, 0.5] } });
     map.addLayer({ id: 'sec-line', type: 'line', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'line-color': 'rgba(13,18,24,0.55)', 'line-width': 0.6 } });
@@ -499,6 +503,10 @@
       'circle-color': ['get', 'col'],
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['+', 2.5, ['*', 0.6, ['sqrt', ['get', 'si']]]], 12, ['+', 6, ['*', 1.5, ['sqrt', ['get', 'si']]]]],
       'circle-stroke-color': '#0d1218', 'circle-stroke-width': 1, 'circle-pitch-alignment': 'map' } });
+    map.addLayer({ id: 'pts-plain', type: 'circle', source: 'recs-plain', paint: {
+      'circle-color': ['get', 'col'],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['+', 2.5, ['*', 0.6, ['sqrt', ['get', 'si']]]], 12, ['+', 6, ['*', 1.5, ['sqrt', ['get', 'si']]]]],
+      'circle-stroke-color': '#0d1218', 'circle-stroke-width': 1, 'circle-pitch-alignment': 'map' } });
     map.addLayer({ id: 'sel-pts', type: 'circle', source: 'sel', paint: { 'circle-color': '#fff', 'circle-radius': 6, 'circle-stroke-color': '#e24d8b', 'circle-stroke-width': 3, 'circle-pitch-alignment': 'map' } });
 
     bindMapEvents();
@@ -514,7 +522,7 @@
   let clusterMk = {};
   function clearClusterMarkers() { Object.values(clusterMk).forEach(m => m.remove()); clusterMk = {}; }
   function updateClusterMarkers() {
-    if (!map.getSource('recs') || !$('#lyPts').checked || map.getZoom() > 9.99) { clearClusterMarkers(); return; }
+    if (!map.getSource('recs') || !$('#lyPts').checked || map.getZoom() > 9.99 || nivelMapa() !== 'region') { clearClusterMarkers(); return; }
     const now = {};
     for (const f of map.querySourceFeatures('recs')) {
       const p = f.properties; if (!p.cluster) continue;
@@ -569,22 +577,33 @@
     map.getStyle().layers.filter(l => l.id.startsWith('bm-')).forEach(l => map.setLayoutProperty(l.id, 'visibility', l.id === 'bm-' + k ? 'visible' : 'none'));
   }
 
+  /** Nivel del recorrido del mapa: «nacional» (coroplético por región), «region» (comunas + sectores + clústeres) o «comuna». */
+  const nivelMapa = () => (S.scope ? S.scope.nivel : 'nacional');
+  /** Valor de la métrica regional elegida (N°, densidad por 1.000 km² o prioridad). */
+  function regMetric(g) {
+    if (S.regFill === 'dens') return g.area ? g.n / g.area * 1000 : null;
+    if (S.regFill === 'prio') return g.prio;
+    return g.n;
+  }
   function updateMap() {
     if (!ready || !map.getSource('recs')) return;
-    const recs = S.filtered, st = S.stats;
+    const recs = S.filtered, st = S.stats, nivel = nivelMapa(), nac = nivel === 'nacional';
+    const verSec = $('#lyHex').checked && (!nac || $('#lyNacSec').checked);
     // Puntos
     const yr = Math.max(1, S.y1 - S.y0);
     const pf = [];
     for (const r of recs) if (r._has) pf.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
       properties: { i: r._i, si: r.si, col: S.ptColor === 'y' ? ramp(RAMP_Y, (r.y - S.y0) / yr) : ((CAT[S.ptColor] || {})[r[S.ptColor]] || C.neutral) } });
     clearClusterMarkers();
-    map.getSource('recs').setData({ type: 'FeatureCollection', features: pf });
+    const fcPts = { type: 'FeatureCollection', features: pf };
+    map.getSource('recs').setData(nivel === 'region' ? fcPts : emptyFC());
+    map.getSource('recs-plain').setData(nivel === 'region' ? emptyFC() : fcPts);
     if ($('#lyHeat').checked) map.getSource('recs-heat').setData({ type: 'FeatureCollection', features: pf });   // oculto: no se envía
     updateInsets(pf);
     // Sectores
     let mxN = 1; for (const x of st) if (x.scope && x.n > mxN) mxN = x.n;
     const feats = [], withEmpty = $('#lyEmpty').checked, gapOn = $('#lyGap').checked;
-    S.sectors.forEach((sec, i) => {
+    if (verSec) S.sectors.forEach((sec, i) => {   // ocultos: no se envían al mapa
       const x = st[i]; if (!x.scope) return;
       if (x.n === 0 && !withEmpty && !x.gap) return;
       let col;
@@ -595,6 +614,15 @@
       feats.push({ type: 'Feature', id: i, geometry: secGeom(sec), properties: { i, n: x.n, on, col, gap: x.gap && gapOn ? 1 : 0 } });
     });
     map.getSource('sectors').setData({ type: 'FeatureCollection', features: feats });
+    // Regiones (coroplético del alcance nacional; escala logarítmica para N° y densidad)
+    if (nac && window.REGIONES_BCN) {
+      const gs = Object.values(S.regStats), vals = gs.map(regMetric).filter(v => v != null);
+      const mx = Math.max(1e-9, ...vals), lg = S.regFill !== 'prio';
+      gs.forEach(g => {
+        const v = regMetric(g);
+        map.setFeatureState({ source: 'regiones', id: g.reg }, { has: v != null, col: v == null ? '#000' : S.regFill === 'prio' ? prioColor(v) : ramp(RAMP_COR, lg ? Math.log1p(v) / Math.log1p(mx) : v / mx) });
+      });
+    }
     // Comunas
     if (S.comunas) {
       const cs = S.comStats, vals = Object.values(cs).filter(o => o.scope);
@@ -604,21 +632,29 @@
       if (S._comEnviadas !== S.comunas) { map.getSource('comunas').setData(S.comunas); S._comEnviadas = S.comunas; }
       S.comunas.features.forEach(f => {
         const o = cs[f.properties.com], v = o && o.scope ? metric(o) : null;
-        map.setFeatureState({ source: 'comunas', id: f.properties.com }, { has: S.comFill !== 'none' && v != null, col: v == null ? '#000' : S.comFill === 'prio' ? prioColor(v) : ramp(RAMP_N, v / mx) });
+        map.setFeatureState({ source: 'comunas', id: f.properties.com }, { has: S.comFill !== 'none' && v != null, col: v == null ? '#000' : S.comFill === 'prio' ? prioColor(v) : ramp(RAMP_COR, v / mx) });
       });
     }
     const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-    vis('pts', $('#lyPts').checked); vis('clusters', $('#lyPts').checked); vis('heat', $('#lyHeat').checked);
-    vis('sec-flat', $('#lyHex').checked); vis('sec-line', $('#lyHex').checked);
+    vis('pts', $('#lyPts').checked && nivel === 'region'); vis('clusters', $('#lyPts').checked && nivel === 'region');
+    vis('pts-plain', $('#lyPts').checked && nivel !== 'region'); vis('heat', $('#lyHeat').checked);
+    if (map.getLayer('pts-plain')) map.setLayerZoomRange('pts-plain', nac ? 10 : 0, 24);   // nacional: puntos sólo desde zoom 10
+    vis('sec-flat', verSec); vis('sec-line', verSec);
+    vis('reg-fill', nac); $('#lyNacOpts').hidden = !nac;
     if (map.getLayer('sec-empty')) map.setLayerZoomRange('sec-empty', S.secMode === 'poly' ? 0 : (EMPTY_MINZOOM[S.h3Res] || 0), 24);
-    vis('sec-empty', withEmpty && $('#lyHex').checked); vis('sec-gap', gapOn);
-    vis('com-line', $('#lyCom').checked); vis('com-fill', $('#lyCom').checked); vis('reg-line', $('#lyReg').checked);
+    vis('sec-empty', withEmpty && verSec); vis('sec-gap', gapOn && verSec);
+    vis('com-line', $('#lyCom').checked); vis('com-fill', $('#lyCom').checked && !nac); vis('reg-line', $('#lyReg').checked);
     renderLegend();
   }
 
   function renderLegend() {
-    const sec = [];
-    if ($('#lyHex').checked) {
+    const sec = [], nivel = nivelMapa(), nac = nivel === 'nacional';
+    if (nac) {
+      const t = { n: 'N° de fiscalizaciones', dens: 'Fiscalizaciones por 1.000 km²', prio: 'Prioridad regional' }[S.regFill];
+      const g = S.regFill === 'prio' ? RAMP_PRIO.map(s => s[1] + ' ' + s[0] + '%') : RAMP_COR.map(s => s[1] + ' ' + s[0] * 100 + '%');
+      sec.push(`<div class="lg-sec"><div class="lg-title">Regiones · ${t}</div><div class="ramp" style="background:linear-gradient(90deg,${g.join(',')})"></div><div class="ramp-l"><span>menor</span><span>${S.regFill === 'prio' ? '' : 'escala log.'}</span><span>mayor</span></div><div class="lg-row" style="color:var(--text-muted)">Pase el mouse para ver cifras; clic para filtrar la región</div></div>`);
+    }
+    if ($('#lyHex').checked && (!nac || $('#lyNacSec').checked)) {
       if (S.hexColor === 'score') sec.push(`<div class="lg-sec"><div class="lg-title">Índice de prioridad del sector</div><div class="ramp" style="background:linear-gradient(90deg,${RAMP_PRIO.map(s => s[1] + ' ' + s[0] + '%').join(',')})"></div><div class="ramp-l"><span>0 · baja</span><span>20</span><span>40</span><span>60</span><span>100 · muy alta</span></div></div>`);
       else if (S.hexColor === 'n') sec.push(`<div class="lg-sec"><div class="lg-title">N° de fiscalizaciones por sector</div><div class="ramp" style="background:linear-gradient(90deg,${RAMP_N.map(s => s[1] + ' ' + s[0] * 100 + '%').join(',')})"></div><div class="ramp-l"><span>1</span><span>escala log.</span><span>máx.</span></div></div>`);
       else sec.push(`<div class="lg-sec"><div class="lg-title">Puntos calientes (Getis-Ord Gi*)</div>${['h99', 'h95', 'h90', 'ns'].map(k => `<div class="lg-row"><span class="sw" style="background:${GI[k][0]}"></span>${GI[k][1]}</div>`).join('')}</div>`);
@@ -629,11 +665,12 @@
     if ($('#lyPts').checked) {
       if (S.ptColor === 'y') sec.push(`<div class="lg-sec"><div class="lg-title">Fiscalizaciones · año</div><div class="ramp" style="background:linear-gradient(90deg,${RAMP_Y.map(s => s[1] + ' ' + s[0] * 100 + '%').join(',')})"></div><div class="ramp-l"><span>${S.y0}</span><span>${S.y1}</span></div></div>`);
       else sec.push(`<div class="lg-sec"><div class="lg-title">Fiscalizaciones · ${{ ti: 'tipo de infracción', tb: 'tipo de bosque', tf: 'tipo de actividad' }[S.ptColor]}</div>${Object.entries(CAT[S.ptColor]).map(([k, v]) => `<div class="lg-row"><span class="sw dot" style="background:${v}"></span>${esc(k)}</div>`).join('')}<div class="lg-row" style="color:var(--text-muted)">Tamaño ∝ superficie infraccionada</div></div>`);
-      sec.push(`<div class="lg-row"><span class="sw dot" style="background:#338ced;border:1.5px solid #e3f0ff"></span>Grupo de fiscalizaciones (hasta zoom 9)</div>`);
+      if (nivel === 'region') sec.push(`<div class="lg-row"><span class="sw dot" style="background:#338ced;border:1.5px solid #e3f0ff"></span>Grupo de fiscalizaciones (hasta zoom 9)</div>`);
+      if (nac) sec.push(`<div class="lg-row" style="color:var(--text-muted)">Puntos individuales desde zoom 10</div>`);
     }
-    if (S.comunas && $('#lyCom').checked && S.comFill !== 'none') {
+    if (S.comunas && $('#lyCom').checked && S.comFill !== 'none' && !nac) {
       const t = { dens: 'Fiscalizaciones por 100 km²', n: 'N° de fiscalizaciones', prio: 'Prioridad comunal' }[S.comFill];
-      const g = S.comFill === 'prio' ? RAMP_PRIO.map(s => s[1] + ' ' + s[0] + '%') : RAMP_N.map(s => s[1] + ' ' + s[0] * 100 + '%');
+      const g = S.comFill === 'prio' ? RAMP_PRIO.map(s => s[1] + ' ' + s[0] + '%') : RAMP_COR.map(s => s[1] + ' ' + s[0] * 100 + '%');
       sec.push(`<div class="lg-sec"><div class="lg-title">Comunas · ${t}</div><div class="ramp" style="background:linear-gradient(90deg,${g.join(',')})"></div><div class="ramp-l"><span>menor</span><span>mayor</span></div></div>`);
     }
     $('#legend').innerHTML = sec.join('') || '<span class="hint">Sin capas activas</span>';
@@ -695,13 +732,26 @@
       <div class="acts"><button class="btn accent" data-act="comReport" data-v="${esc(com)}">Informe comunal</button><button class="btn" data-act="comOnly" data-v="${esc(com)}">Filtrar sólo esta comuna</button><button class="btn" data-act="comZoom" data-v="${esc(com)}">Acercar</button></div></div>`);
   }
 
+  let tip = null;
+  function regTip(g) {
+    const dens = g.area ? g.n / g.area * 1000 : null;
+    return `<b>${esc(regTitle(g.reg))}</b><br>${fmt(g.n)} fiscalizaciones · ${fmt(g.si, 0)} ha infraccionadas<br>${dens != null ? fmt(dens, 1) : '–'} por 1.000 km² · prioridad ${fmt(g.prio)}<br><span class="h">${g.comsW} de ${g.coms} comunas con registros · clic para filtrar</span>`;
+  }
   function bindMapEvents() {
-    ['pts', 'clusters', 'sec-flat', 'sec-empty', 'com-fill'].forEach(l => {
+    map.on('mousemove', 'reg-fill', e => {
+      const f = e.features && e.features[0]; if (!f || !S.regStats) return;
+      const g = S.regStats[f.properties.codregion]; if (!g) return;
+      map.getCanvas().style.cursor = 'pointer';
+      if (!tip) tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'tip', offset: 14, maxWidth: '300px', anchor: 'left' });
+      tip.setLngLat(e.lngLat).setHTML(regTip(g)).addTo(map);
+    });
+    map.on('mouseleave', 'reg-fill', () => { map.getCanvas().style.cursor = ''; if (tip) tip.remove(); });
+    ['pts', 'pts-plain', 'clusters', 'sec-flat', 'sec-empty', 'com-fill'].forEach(l => {
       map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
     map.on('click', e => {
-      const layers = ['clusters', 'pts', 'sec-flat', 'sec-empty', 'com-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
+      const layers = ['clusters', 'pts', 'pts-plain', 'sec-flat', 'sec-empty', 'com-fill', 'reg-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
       const f = map.queryRenderedFeatures(e.point, { layers });
       if (!f.length) return;
       const byL = l => f.find(x => x.layer.id === l);
@@ -712,11 +762,12 @@
         if (r && r.then) r.then(go).catch(() => {});
         return;
       }
-      const p = byL('pts');
+      const p = byL('pts') || byL('pts-plain');
       if (p) { const r = D[p.properties.i]; showPopup([r.lon, r.lat], recPopup(r)); return; }
       const s = byL('sec-flat') || byL('sec-empty');
       if (s) { showPopup(e.lngLat, secPopup(s.properties.i)); return; }
-      const c = byL('com-fill'); if (c) comPopup(c.properties.com, e.lngLat);
+      const c = byL('com-fill'); if (c) { comPopup(c.properties.com, e.lngLat); return; }
+      const g = byL('reg-fill'); if (g) { if (tip) tip.remove(); selectOnly('reg', +g.properties.codregion); }
     });
   }
 
@@ -1036,6 +1087,27 @@
     $('#repScope').value = [...$('#repScope').options].some(o => o.value === cur) && S._lastScopeKey === sc.key ? cur : def;
     S._lastScopeKey = sc.key;
   }
+  /** Miga de pan «Chile › Región › Comuna»: cada nivel anterior es un botón que vuelve a ese alcance. */
+  function renderMigas() {
+    const sc = S.scope, el = $('#migas'); if (!el || !sc) return;
+    const sep = '<span class="sep">›</span>', btn = (a, t) => `<button data-a="${a}">${esc(t)}</button>`;
+    let h;
+    if (sc.nivel === 'nacional') h = '<span class="act">Chile</span><span class="nota">· clic en una región para entrar</span>';
+    else if (sc.nivel === 'comuna') { const c = sc.coms[0], r = regOfCom(c); h = btn('', 'Chile') + sep + btn('reg:' + r, rn(r)) + sep + `<span class="act">${esc(dn(c))}</span>`; }
+    else if (sc.regs.size === 1) {
+      const r = [...sc.regs][0], all = COMUNAS.filter(c => regOfCom(c) === r).length;
+      h = btn('', 'Chile') + sep + (sc.coms.length < all ? btn('reg:' + r, rn(r)) + sep + `<span class="act">${sc.coms.length} comunas</span>` : `<span class="act">${esc(rn(r))}</span>`);
+    } else h = btn('', 'Chile') + sep + `<span class="act">${sc.regs.size} regiones</span>`;
+    el.innerHTML = h;
+    el.querySelectorAll('button').forEach(b => b.onclick = () => setAlcance(b.dataset.a ? { reg: +b.dataset.a.slice(4) } : null));
+  }
+  /** Fija el alcance: null = todo Chile; { reg } = una región; { com } = una comuna. */
+  function setAlcance(a) {
+    if (a && a.com) return selectOnly('com', a.com);
+    if (a && a.reg != null) return selectOnly('reg', +a.reg);
+    S.excl.reg.clear(); S.excl.prov.clear(); S.excl.com.clear();
+    refresh();
+  }
   function updateTitle() {
     const t = scopeTitle();
     $('#title').textContent = 'Fiscalizaciones con infracción · ' + t;
@@ -1058,7 +1130,7 @@
     S.comStats = comunaStats(S.filtered, S.stats);
     S.regStats = regionStats(S.comStats);
     $('#nFiltered').textContent = fmt(S.filtered.length); $('#nTotal').textContent = fmt(D.length);
-    updateGroupCounts(); renderSummary(); renderPriority(); renderComunas(); renderRecords(); renderScopeSelect(); updateTitle(); updateMap();
+    updateGroupCounts(); renderSummary(); renderPriority(); renderComunas(); renderRecords(); renderScopeSelect(); updateTitle(); renderMigas(); updateMap();
     if (!keepPopup && popup) popup.remove();
     if (scopeCambio && prev && ready) fitScope();
     S.tRefresh = Math.round(performance.now() - t0);
@@ -1119,6 +1191,8 @@
   $('#hexColor').onchange = e => { S.hexColor = e.target.value; updateMap(); };
   $('#ptColor').onchange = e => { S.ptColor = e.target.value; updateMap(); };
   $('#comFill').onchange = e => { S.comFill = e.target.value; updateMap(); };
+  $('#regFill').onchange = e => { S.regFill = e.target.value; updateMap(); };
+  $('#lyNacSec').onchange = () => updateMap();
   $('#secMode').onchange = e => { S.secMode = e.target.value; $('#h3Res').disabled = S.secMode === 'poly'; rebuild(); };
   $('#h3Res').onchange = e => { S.h3Res = +e.target.value; rebuild(); };
   $('#basemap').onchange = e => setBasemap(e.target.value);
@@ -1214,5 +1288,5 @@
     };
     idle(paso);
   })();
-  window.__VISOR = { H3_INFO, secGeom, S, D, CM, REG, REG_ORDER, map, refresh, rebuild, sectorOfLL, flyToSector, showPopup, dn, rn, regTitle, regOfCom, fmt, esc, comBounds, regBounds, scopeBounds, CHILE_BOUNDS, RASTER, setBasemap, switchTab, COMUNAS, updateMap, scopeTitle };
+  window.__VISOR = { H3_INFO, secGeom, S, D, CM, REG, REG_ORDER, map, refresh, rebuild, sectorOfLL, flyToSector, showPopup, setAlcance, dn, rn, regTitle, regOfCom, fmt, esc, comBounds, regBounds, scopeBounds, CHILE_BOUNDS, RASTER, setBasemap, switchTab, COMUNAS, updateMap, scopeTitle };
 })();

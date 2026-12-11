@@ -100,6 +100,26 @@ async function informes(page) {
   await gen(`(() => { const V = window.__VISOR, i = V.S.stats.findIndex(x => x.n > 3); V.showPopup([-73, -41], '<button id="zzSec" data-act="secReport" data-v="' + i + '">x</button>'); document.querySelector('#zzSec').click(); })()`, 'sector');
 }
 
+/** Recorrido país › región › comuna con el mouse: tooltip regional, clic en una región y vuelta con la miga de pan. */
+async function recorrido(page) {
+  const px = await page.evaluate(() => {
+    const V = window.__VISOR, p = V.map.project([-73.0, -41.4]), r = document.querySelector('#map').getBoundingClientRect();
+    return { x: r.left + p.x, y: r.top + p.y };
+  });
+  await page.mouse.move(px.x, px.y); await page.waitForTimeout(400);
+  const tip = await page.evaluate(() => { const t = document.querySelector('.tip'); return t ? t.innerText.replace(/\s+/g, ' ') : null; });
+  await page.screenshot({ path: resolve(CAPT, 'recorrido_tooltip.png') });
+  log(`  tooltip: ${tip || '✕ no aparece'}`); if (!tip) falla = true;
+  await page.mouse.click(px.x, px.y); await page.waitForTimeout(2500);
+  let e = await estado(page);
+  const migas = await page.evaluate(() => document.querySelector('#migas').innerText.replace(/\s+/g, ' '));
+  log(`  clic en la región: nivel=${e.nivel} filtradas=${e.filtradas} · miga «${migas}»`); if (e.nivel !== 'region') falla = true;
+  await page.screenshot({ path: resolve(CAPT, 'recorrido_region.png') });
+  await page.evaluate(() => document.querySelector('#migas button').click()); await page.waitForTimeout(2500);
+  e = await estado(page);
+  log(`  miga «Chile»: nivel=${e.nivel} filtradas=${e.filtradas}`); if (e.nivel !== 'nacional') falla = true;
+}
+
 /** Elementos de texto del panel/mapa cuyo contenido se corta o desborda horizontalmente. */
 async function desbordes(page) {
   return page.evaluate(() => {
@@ -140,6 +160,7 @@ try {
     if (arg.has('--csv')) log('  CSV:', await csvSectores(page, `sectores_${nombre}.csv`));
   }
   await alcance(page, null);
+  if (arg.has('--recorrido')) await recorrido(page);
   if (arg.has('--informes')) await informes(page);
   await page.close();
 
