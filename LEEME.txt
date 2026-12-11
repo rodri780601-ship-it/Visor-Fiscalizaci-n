@@ -5,7 +5,7 @@ CÓMO ABRIRLO
 - Abra index.html con doble clic (Chrome, Edge o Firefox recientes). No requiere instalación
   ni servidor.
 - Requiere internet para los mapas base.
-  Las librerías (MapLibre, Chart.js, h3-js, proj4, shpjs) van incluidas en /lib.
+  Las librerías (MapLibre, Chart.js, h3-js, proj4, shpjs, topojson-client) van incluidas en /lib.
 - También puede publicarse tal cual en cualquier servidor web (GitHub Pages, intranet).
 
 CONTENIDO
@@ -46,22 +46,25 @@ en este orden desde index.html:
     panel.js      pestañas, gráficos, tablas, registros, calidad, miga de pan
     exportar.js   CSV / GeoJSON y contexto de los informes
     app.js        arranque y ciclo principal (refresh); window.__VISOR para pruebas
-  Además: data.js y data_loader.js (fiscalizaciones), comunas_bcn.js y regiones_bcn.js
-  (cartografía), geo.js (geometría, UTM, lectura de shapefiles) y report.js (informes).
+  Además: data.js y data_loader.js (fiscalizaciones), cartografia_bcn.js (comunas y regiones),
+  geo.js (geometría, UTM, lectura de shapefiles) y report.js (informes).
   Prueba automática con navegador sin interfaz: npm install, luego npm run prueba
   (opciones en pruebas/prueba_visor.mjs; las capturas quedan en pruebas/capturas/).
 
 ACTUALIZAR LOS DATOS
 Requisitos (una vez): Python 3 y
-    py -m pip install --user pandas numpy openpyxl shapely pyproj pyshp
+    py -m pip install --user pandas numpy openpyxl "shapely>=2.2" pyproj pyshp
 Los archivos de origen van en la carpeta datos/ (no se sube al repositorio):
     datos/fiscalizaciones_nacional.xlsx   planilla SAFF (hojas «Detalle» y «Coordenadas»)
     datos/comunas.zip                     shapefile «División comunal» de la Mapoteca BCN
 
-1) Cartografía (sólo si cambia la capa BCN; tarda ~1 min):
+1) Cartografía (sólo si cambia la capa BCN; tarda ~2 min):
     py herramientas/generar_cartografia.py datos/comunas.zip --salida js/
-   Genera js/comunas_bcn.js (346 comunas) y js/regiones_bcn.js (16 regiones), en WGS 84,
-   simplificadas (~100 m) y sin la Antártica. También crea las siglas de 3 letras por comuna.
+   Genera js/cartografia_bcn.js (~1,1 MB): las 346 comunas en WGS 84, sin la Antártica, como
+   TopoJSON cuantizado (rejilla de 0,0001° ≈ 11 m; cada límite entre comunas se guarda una sola
+   vez). Antes de simplificar (~100 m) cierra las rendijas y traslapes de pocos metros que trae la
+   capa BCN entre comunas vecinas. Las 16 regiones no se guardan: el visor las obtiene uniendo
+   sus comunas (topojson.merge). También crea las siglas de 3 letras por comuna.
 
 2) Fiscalizaciones (tarda ~40 s):
     py herramientas/generar_datos.py datos/fiscalizaciones_nacional.xlsx --comunas datos/comunas.zip --salida js/
@@ -69,7 +72,8 @@ Los archivos de origen van en la carpeta datos/ (no se sube al repositorio):
    mensaje claro si una región o comuna de la planilla no cruza con la capa BCN: agregue el
    alias en herramientas/comun.py (ALIAS_REGIONES / ALIAS_COMUNAS) y vuelva a ejecutar.
    La columna «Referencia del punto» no se exporta (puede contener nombres o RUT).
-   Si regenera la cartografía, regenere también los datos (comparten el índice de comunas).
+   Si cambia la capa BCN, regenere ambos: el visor cruza datos y cartografía por el nombre
+   normalizado de la comuna.
 
 Prueba de rendimiento (opcional):
     py herramientas/datos_prueba.py --comunas datos/comunas.zip --n 50000

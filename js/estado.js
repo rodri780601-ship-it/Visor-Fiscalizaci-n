@@ -28,6 +28,26 @@
   const CLS = [[60, 'Muy alta'], [40, 'Alta'], [20, 'Media'], [0.0001, 'Baja']];
 
   // ---------- Cartografía: comunas y regiones (generadas por herramientas/generar_cartografia.py) ----------
+  /** Expande js/cartografia_bcn.js (TopoJSON cuantizado con arcos empaquetados en texto) y deja las comunas en
+      window.COMUNAS_BCN (topojson.feature) y las regiones en window.REGIONES_BCN (topojson.merge por codregion). */
+  (function cartografia() {
+    const T = window.CARTOGRAFIA_BCN;
+    if (!T || !window.topojson || window.COMUNAS_BCN) return;
+    const val = new Int8Array(128);
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'.split('').forEach((ch, i) => { val[ch.charCodeAt(0)] = i; });
+    // Cada arco: enteros en zigzag, trozos de 5 bits con bit de continuación (ver empacar() en el generador)
+    const arco = s => {
+      const out = []; let i = 0;
+      const num = () => { let r = 0, sh = 0, c; do { c = val[s.charCodeAt(i++)]; r += (c & 31) * 2 ** sh; sh += 5; } while (c & 32); return r % 2 ? -(r + 1) / 2 : r / 2; };
+      while (i < s.length) { const x = num(); out.push([x, num()]); }
+      return out;
+    };
+    if (typeof T.arcs[0] === 'string') T.arcs = T.arcs.map(arco);
+    const geoms = T.objects.comunas.geometries;
+    window.COMUNAS_BCN = topojson.feature(T, T.objects.comunas);
+    window.REGIONES_BCN = { type: 'FeatureCollection', features: T.regiones.map(p => ({
+      type: 'Feature', properties: p, geometry: topojson.merge(T, geoms.filter(g => g.properties.codregion === p.codregion)) })) };
+  })();
   const CM = window.COMUNAS_META || {};          // clave normalizada → [nombre, abreviatura, código de región, provincia]
   const REG = {};
   ((window.REGIONES_BCN || {}).features || []).forEach(f => { REG[f.properties.codregion] = f.properties; });

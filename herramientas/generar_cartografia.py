@@ -1,11 +1,14 @@
 """Genera la cartografía nacional del visor desde la capa «División comunal» de la Mapoteca BCN.
 
 Uso:
-    py herramientas/generar_cartografia.py datos/comunas.zip --salida js/ [--tolerancia 0.0012]
+    py herramientas/generar_cartografia.py datos/comunas.zip --salida js/ [--tolerancia 0.0012] [--paso 0.0001]
 
-Produce:
-    js/comunas_bcn.js   window.COMUNAS_BCN (FeatureCollection WGS84 simplificada) y window.COMUNAS_META
-    js/regiones_bcn.js  window.REGIONES_BCN (disolución de las comunas)
+Produce un único archivo, js/cartografia_bcn.js, con:
+    window.CARTOGRAFIA_BCN  TopoJSON cuantizado (objeto «comunas»; cada borde compartido se guarda una
+                            sola vez) y la lista de regiones. Para que pese menos, cada arco va como texto
+                            (diferencias en base64url, ver empacar); el visor lo expande al cargar. El visor obtiene las comunas con
+                            topojson.feature y las regiones con topojson.merge por codregion (js/estado.js).
+    window.COMUNAS_META     clave normalizada → [nombre, sigla, código de región, provincia]
 """
 import argparse
 import json
@@ -52,10 +55,18 @@ def candidatos_abr(nombre):
     return [x for x in dict.fromkeys(c) if len(x) == 3 and x.isalpha()]
 
 
-def simplificar_cobertura(geoms, tol):
-    """Simplifica respetando los bordes compartidos (sin huecos ni traslapes)."""
+def simplificar_cobertura(geoms, tol, hueco):
+    """Limpia y simplifica respetando los bordes compartidos (sin huecos ni traslapes).
+    La capa BCN no es una cobertura exacta: hay rendijas y traslapes de pocos metros entre comunas vecinas.
+    coverage_clean los elimina (rendijas de hasta «hueco» grados) y deja cada límite con vértices idénticos
+    en ambas comunas; así el límite queda como un solo arco en la topología y las regiones se unen sin huecos."""
     try:
-        return list(shapely.coverage_simplify(np.array(geoms, dtype=object), tol, simplify_boundary=True))
+        g = np.array(geoms, dtype=object)
+        if hasattr(shapely, 'coverage_clean'):   # shapely ≥ 2.2 (GEOS ≥ 3.14)
+            g = shapely.coverage_clean(g, gap_width=hueco)
+        else:
+            print('  Aviso: esta versión de shapely no tiene coverage_clean; las regiones pueden quedar con rendijas.')
+        return list(shapely.coverage_simplify(g, tol, simplify_boundary=True))
     except Exception as e:  # cobertura no válida: se simplifica polígono por polígono
         print('  Aviso: coverage_simplify falló (%s); se usa simplify por polígono.' % e)
         return [g.simplify(tol, preserve_topology=True) for g in geoms]
@@ -71,34 +82,87 @@ def limpiar(g, min_km2):
     return shapely.MultiPolygon(grandes) if len(grandes) > 1 else grandes[0]
 
 
-def codificar(g, dec=5):
-    """Geometría compacta: lista de polígonos; cada polígono, lista de anillos; cada anillo, enteros
-    (coordenada × 10^dec) con codificación delta [x0, y0, dx1, dy1, …], sin repetir el punto de cierre.
-    js/comunas_bcn.js la decodifica a GeoJSON al cargar. Devuelve (polígonos, n° de vértices)."""
-    k = 10 ** dec
-    polys, nv = [], 0
+def anillos_cuantizados(g, x0, y0, paso):
+    """Polígonos → anillos abiertos de enteros (rejilla de «paso» grados), sin puntos repetidos tras redondear."""
+    polys = []
     for p in getattr(g, 'geoms', [g]):
         anillos = []
         for ring in [p.exterior] + list(p.interiors):
-            c = np.round(np.asarray(ring.coords)[:-1] * k).astype(np.int64)
-            keep = np.ones(len(c), bool)
-            keep[1:] = np.any(c[1:] != c[:-1], axis=1)   # quita duplicados tras redondear
-            c = c[keep]
-            if len(c) < 3:
-                continue
-            d = np.vstack([c[:1], np.diff(c, axis=0)]).ravel().tolist()
-            anillos.append(d)
-            nv += len(c)
+            c = np.asarray(ring.coords)[:-1]
+            q = np.column_stack([np.round((c[:, 0] - x0) / paso), np.round((c[:, 1] - y0) / paso)]).astype(np.int64)
+            keep = np.ones(len(q), bool)
+            keep[1:] = np.any(q[1:] != q[:-1], axis=1)
+            q = q[keep]
+            if len(q) > 1 and (q[0] == q[-1]).all():
+                q = q[:-1]
+            if len(q) >= 3:
+                anillos.append([tuple(map(int, v)) for v in q])
         if anillos:
             polys.append(anillos)
-    return polys, nv
+    return polys
 
 
-DECODIFICADOR = '''(function (E, k) {
-  // Decodifica la geometría compacta (enteros delta) a GeoJSON WGS84.
-  const ring = d => { const o = []; let x = 0, y = 0; for (let i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; o.push([x / k, y / k]); } o.push(o[0]); return o; };
-  return { type: 'FeatureCollection', features: E.map(e => { const P = e[1].map(p => p.map(ring)); return { type: 'Feature', properties: e[0], geometry: P.length === 1 ? { type: 'Polygon', coordinates: P[0] } : { type: 'MultiPolygon', coordinates: P } }; }) };
-})'''
+def topologia(geoms_q):
+    """Construye los arcos TopoJSON: cada anillo se corta donde cambia el conjunto de anillos que comparten
+    el borde, de modo que un límite entre dos comunas queda como un solo arco (recorrido en un sentido por una
+    y en el contrario por la otra). Devuelve (arcos, geometrías con índices de arco)."""
+    anillos = [r for polys in geoms_q for p in polys for r in p]
+    dueños = {}
+    for k, r in enumerate(anillos):
+        n = len(r)
+        for i in range(n):
+            a, b = r[i], r[(i + 1) % n]
+            dueños.setdefault((a, b) if a < b else (b, a), []).append(k)
+    dueño = lambda a, b: tuple(sorted(dueños[(a, b) if a < b else (b, a)]))
+    arcos, indice = [], {}
+
+    def arco(pts):
+        t = tuple(pts)
+        if t in indice:
+            return indice[t]
+        rev = t[::-1]
+        if rev in indice:
+            return ~indice[rev]
+        indice[t] = len(arcos)
+        arcos.append(pts)
+        return indice[t]
+
+    def cortar(r):
+        n = len(r)
+        dd = [dueño(r[i], r[(i + 1) % n]) for i in range(n)]      # dd[i]: borde r[i] → r[i+1]
+        cortes = [i for i in range(n) if dd[i] != dd[i - 1]]
+        if not cortes:                                            # anillo sin cambios: inicio canónico
+            k = r.index(min(r))
+            return [arco(r[k:] + r[:k] + [r[k]])]
+        out = []
+        for j, c0 in enumerate(cortes):
+            c1 = cortes[(j + 1) % len(cortes)]
+            idx = list(range(c0, c1 + 1)) if c1 > c0 else list(range(c0, n)) + list(range(0, c1 + 1))
+            out.append(arco([r[i % n] for i in idx]))
+        return out
+
+    geoms = [[[cortar(r) for r in p] for p in polys] for polys in geoms_q]
+    return arcos, geoms
+
+
+B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+
+def empacar(pts):
+    """Arco cuantizado → texto: primer punto absoluto y luego diferencias (codificación delta de TopoJSON),
+    cada entero en zigzag y en trozos de 5 bits con bit de continuación, uno por carácter base64url.
+    Con la simplificación de ~100 m casi todas las diferencias caben en 1 o 2 caracteres."""
+    out = []
+    px = py = 0
+    for x, y in pts:
+        for v in (x - px, y - py):
+            z = (v << 1) ^ (v >> 63)          # zigzag (enteros de Python: el desplazamiento conserva el signo)
+            while z >= 32:
+                out.append(B64[32 | (z & 31)])
+                z >>= 5
+            out.append(B64[z])
+        px, py = x, y
+    return ''.join(out)
 
 
 def main():
@@ -106,6 +170,8 @@ def main():
     ap.add_argument('zip', help='Shapefile comprimido de la Mapoteca BCN (comunas.zip)')
     ap.add_argument('--salida', default='js/', help='Carpeta de salida (por defecto js/)')
     ap.add_argument('--tolerancia', type=float, default=0.0012, help='Tolerancia de simplificación en grados (≈100–130 m)')
+    ap.add_argument('--rendija', type=float, default=0.0002, help='Rendijas entre comunas que se cierran al limpiar (grados; ≈20 m)')
+    ap.add_argument('--paso', type=float, default=0.0001, help='Rejilla de cuantización en grados (≈11 m; menos de 1 píxel a zoom 12)')
     ap.add_argument('--islote-km2', type=float, default=1.0, help='Superficie mínima de islotes que se dibujan (km²)')
     a = ap.parse_args()
 
@@ -120,8 +186,8 @@ def main():
 
     for c in com:
         c['area'] = area_km2(c['geom'])
-    print('Simplificando (tolerancia %.5f°)…' % a.tolerancia)
-    simp = simplificar_cobertura([c['geom'] for c in com], a.tolerancia)
+    print('Limpiando y simplificando (tolerancia %.5f°)…' % a.tolerancia)
+    simp = simplificar_cobertura([c['geom'] for c in com], a.tolerancia, a.rendija)
 
     # Abreviaturas únicas por región
     usadas = {}
@@ -134,52 +200,54 @@ def main():
         u.add(abr)
         c['abr'] = abr
 
-    feats, meta, nvert = [], {}, 0
+    # Comunas: limpieza, orden (región de norte a sur, luego nombre) y cuantización en una rejilla común
+    filas, meta = [], {}
     for c, g in zip(com, simp):
         reg = int(c['codregion'] or 0)
         key = norm(c['Comuna'])
         if key in meta:
             sys.exit('Comuna duplicada en la capa BCN: %s' % key)
-        geom, nv = codificar(limpiar(g, a.islote_km2))
-        nvert += nv
         props = dict(com=key, nombre=c['Comuna'], region=REGIONES.get(reg, c['Region']), codregion=reg,
                      provincia=c['Provincia'], cod=int(c['cod_comuna'] or 0), area=round(c['area'], 2), abr=c['abr'])
-        feats.append([props, geom])
+        filas.append((props, limpiar(g, a.islote_km2)))
         meta[key] = [c['Comuna'], c['abr'], reg, c['Provincia']]
-    feats.sort(key=lambda f: (ORDEN_REGIONES.index(f[0]['codregion']) if f[0]['codregion'] in ORDEN_REGIONES else 99, f[0]['nombre']))
+    filas.sort(key=lambda f: (ORDEN_REGIONES.index(f[0]['codregion']) if f[0]['codregion'] in ORDEN_REGIONES else 99, f[0]['nombre']))
+    b = shapely.bounds(shapely.union_all([g for _, g in filas]).envelope)
+    x0, y0 = float(np.floor(b[0])), float(np.floor(b[1]))
+    print('Construyendo la topología (rejilla de %.5f°)…' % a.paso)
+    arcos, geoms = topologia([anillos_cuantizados(g, x0, y0, a.paso) for _, g in filas])
+    objetos = []
+    for (props, _), gm in zip(filas, geoms):
+        if not gm:
+            sys.exit('La comuna %s quedó sin geometría tras cuantizar.' % props['com'])
+        objetos.append(dict(type='Polygon', arcs=gm[0], properties=props) if len(gm) == 1
+                       else dict(type='MultiPolygon', arcs=gm, properties=props))
+    nvert = sum(len(x) for x in arcos)
 
-    # Regiones: disolución de las comunas simplificadas
+    # Regiones: sólo sus atributos; la geometría se obtiene en el visor uniendo las comunas (topojson.merge)
     regs = []
     for cod in ORDEN_REGIONES:
-        gs = [g for c, g in zip(com, simp) if int(c['codregion'] or 0) == cod]
+        gs = [g for p, g in filas if p['codregion'] == cod]
         if not gs:
             continue
-        try:
-            u = shapely.coverage_union_all(np.array(gs, dtype=object))
-        except Exception:
-            u = shapely.union_all(gs)
+        bb = shapely.bounds(shapely.union_all([x.envelope for x in gs]).envelope)
         area = sum(c['area'] for c in com if int(c['codregion'] or 0) == cod)
-        b = shapely.bounds(u)
-        gr, nv = codificar(limpiar(u.simplify(a.tolerancia * 2.5, preserve_topology=True), a.islote_km2 * 10))
-        regs.append([{'codregion': cod, 'nombre': REGIONES[cod], 'corto': REGIONES_CORTO[cod],
-                     'orden': ORDEN_REGIONES.index(cod), 'area': round(area, 1), 'bbox': [round(float(x), 4) for x in b]},
-                     gr])
+        regs.append({'codregion': cod, 'nombre': REGIONES[cod], 'corto': REGIONES_CORTO[cod],
+                     'orden': ORDEN_REGIONES.index(cod), 'area': round(area, 1), 'bbox': [round(float(x), 4) for x in bb]})
 
+    topo = {'type': 'Topology', 'transform': {'scale': [a.paso, a.paso], 'translate': [x0, y0]},
+            'objects': {'comunas': {'type': 'GeometryCollection', 'geometries': objetos}},
+            'arcs': [empacar(x) for x in arcos], 'regiones': regs}
     os.makedirs(a.salida, exist_ok=True)
-    cab = '// Generado por herramientas/generar_cartografia.py desde la capa «División comunal» (Mapoteca BCN). No editar a mano.\n'
     sep = (',', ':')
-    p1 = os.path.join(a.salida, 'comunas_bcn.js')
-    with open(p1, 'w', encoding='utf-8') as f:
-        f.write(cab)
-        f.write('window.COMUNAS_BCN=' + DECODIFICADOR + '(' + json.dumps(feats, ensure_ascii=False, separators=sep) + ',1e5);\n')
+    ruta = os.path.join(a.salida, 'cartografia_bcn.js')
+    with open(ruta, 'w', encoding='utf-8') as f:
+        f.write('// Generado por herramientas/generar_cartografia.py desde la capa «División comunal» (Mapoteca BCN). No editar a mano.\n')
+        f.write('// TopoJSON cuantizado con arcos empaquetados en texto: js/estado.js los expande y convierte en comunas (topojson.feature) y regiones (topojson.merge).\n')
+        f.write('window.CARTOGRAFIA_BCN=' + json.dumps(topo, ensure_ascii=False, separators=sep) + ';\n')
         f.write('window.COMUNAS_META=' + json.dumps(meta, ensure_ascii=False, separators=sep) + ';\n')
-    p2 = os.path.join(a.salida, 'regiones_bcn.js')
-    with open(p2, 'w', encoding='utf-8') as f:
-        f.write(cab)
-        f.write('window.REGIONES_BCN=' + DECODIFICADOR + '(' + json.dumps(regs, ensure_ascii=False, separators=sep) + ',1e5);\n')
-    for p in (p1, p2):
-        print('  %s: %.2f MB' % (p, os.path.getsize(p) / 1e6))
-    print('Listo: %d comunas (%d vértices), %d regiones.' % (len(feats), nvert, len(regs)))
+    print('  %s: %.2f MB' % (ruta, os.path.getsize(ruta) / 1e6))
+    print('Listo: %d comunas, %d arcos (%d vértices), %d regiones.' % (len(objetos), len(arcos), nvert, len(regs)))
 
 
 if __name__ == '__main__':

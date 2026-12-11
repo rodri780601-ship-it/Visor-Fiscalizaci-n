@@ -284,8 +284,8 @@
 <!-- index.html?prueba carga los datos sintéticos de herramientas/datos_prueba.py (prueba/data.js) -->
 <script>document.write('<script src="' + (/[?&]prueba\b/.test(location.search) ? 'prueba/data.js' : 'js/data.js') + '"><\/script>');</script>
 <script src="js/data_loader.js"></script>
-<script src="js/comunas_bcn.js"></script>
-<script src="js/regiones_bcn.js"></script>
+<script src="lib/topojson-client.min.js"></script>
+<script src="js/cartografia_bcn.js"></script>
 <script src="lib/h3-js.umd.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/report.js"></script>
