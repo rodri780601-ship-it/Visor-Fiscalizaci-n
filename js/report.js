@@ -205,19 +205,6 @@ window.REPORT = (function () {
       H += `<h2>4. Sector y entorno</h2><p>Índice de prioridad <strong>${fmt(x.score)}</strong> (${esc(x.cls)}). Gi* z = ${fmt(x.z || 0, 2)} (${c.GI[x.gi || 'ns'][1]}). Superficie del sector: ${fmt(s.area, 1)} km².${x.gap ? ' El sector no tiene registros pero está rodeado de focos (brecha).' : ''}${x.old ? ' Foco histórico sin registros en los últimos 3 años.' : ''}</p>
         <table class="t">${SEC_HEAD()}<tbody>${sectorRows(idxAll.filter(i => st[i].n > 0 || i === scope.i).sort((a, b) => st[b].score - st[a].score), c)}</tbody></table><p class="note">Incluye el sector y sus vecinos de primer y segundo orden.</p>`;
     }
-    if (S.lossAgg && S.loss) {
-      const LA = S.lossAgg, ly = []; for (let y = S.loss.y0; y <= S.loss.y1; y++) ly.push(y);
-      let src = scope.type === 'nacional' ? LA.byYear : scope.type === 'comuna' ? (LA.byComYear[scope.com] || {}) : null;
-      if (scope.type === 'region') { src = {}; Object.entries(LA.byComYear).forEach(([com, ys]) => { if (c.regOfCom(com) === scope.reg) Object.entries(ys).forEach(([y, v]) => { src[y] = (src[y] || 0) + v; }); }); }
-      const tot = scope.type === 'sector' ? st[scope.i].loss : ly.reduce((a, y) => a + (src[y] || 0), 0);
-      const lnr = idxAll.filter(i => st[i].lossNoRec).sort((a, b) => st[b].loss - st[a].loss).slice(0, 20);
-      const noRecHa = idxAll.reduce((a, i) => a + (st[i].n === 0 ? st[i].loss : 0), 0);
-      H += `<h2>Pérdida de cobertura arbórea detectada por satélite</h2>
-        <p>Según Hansen/UMD Global Forest Change (Landsat 30 m, cobertura ≥ 30 %), entre ${S.loss.y0} y ${S.loss.y1} se perdieron <strong>${fmt(tot, 0)} ha</strong> de cobertura arbórea en este ámbito${scope.type !== 'sector' ? `, de las cuales <strong>${fmt(noRecHa, 0)} ha</strong> (${fmt(tot ? noRecHa / tot * 100 : 0)} %) están en sectores sin fiscalizaciones con infracción registradas` : ''}.</p>
-        ${src ? svgStack(ly.map(y => String(y).slice(2)), [{ name: 'Pérdida (ha)', color: '#c2366f', values: ly.map(y => Math.round(src[y] || 0)) }], { h: 150 }) : ''}
-        ${lnr.length ? `<h3>Sectores sin registros con pérdida de cobertura (candidatos a verificación)</h3><table class="t">${SEC_HEAD('Pérdida (ha)')}<tbody>${sectorRows(lnr, c, i => fmt(st[i].loss, 1))}</tbody></table>` : ''}
-        <p class="note">La pérdida satelital incluye cosechas autorizadas, incendios y otras causas; no implica infracción.</p>`;
-    }
     if (c.opts.detail || scope.type === 'sector') {
       const L = R.slice().sort((a, b) => (b.f || '').localeCompare(a.f || ''));
       H += `<h2>Anexo. Listado de fiscalizaciones (${L.length})</h2><table class="t left"><thead><tr><th>N° informe</th><th>Fecha</th><th>Comuna</th><th>Actividad</th><th>Infracción</th><th>Bosque</th><th>Ha infr.</th><th>Estado</th><th>UTM (E / N / huso)</th><th>Sector</th><th>ID H3</th></tr></thead><tbody>

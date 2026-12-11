@@ -18,7 +18,6 @@
   };
   const RAMP_PRIO = [[0, '#ffe3b3'], [25, '#ffb45e'], [50, '#f47230'], [75, '#d9381e'], [100, '#9e1a0e']];
   const RAMP_N = [[0, '#1b4f8f'], [0.25, '#2f78cf'], [0.5, '#519ced'], [0.75, '#9dc8f7'], [1, '#e3f0ff']];
-  const RAMP_LOSS = [[0, '#4a1236'], [0.35, '#a3245f'], [0.7, '#e24d8b'], [1, '#ffd0e4']];
   const RAMP_Y = [[0, '#1b4f8f'], [0.5, '#6aabf1'], [1, '#e3f0ff']];
   const GI = { h99: ['#d9381e', 'Caliente 99 %'], h95: ['#f47230', 'Caliente 95 %'], h90: ['#ffb45e', 'Caliente 90 %'], ns: ['#5d6875', 'No significativo'], c90: ['#9dc8f7', 'Frío 90 %'], c95: ['#519ced', 'Frío 95 %'], c99: ['#1b64be', 'Frío 99 %'] };
   const CLS = [[60, 'Muy alta'], [40, 'Alta'], [20, 'Media'], [0.0001, 'Baja']];
@@ -102,9 +101,9 @@
     y0: Y_MIN, y1: Y_MAX, months: new Set(), siMin: null, siMax: null, q: '',
     excl: Object.fromEntries(GROUPS.map(([k]) => [k, new Set()])),
     secMode: 'hex', h3Res: 5, scope: null, builtKey: null,
-    w: { rec: 35, sup: 20, pre: 25, act: 20, per: 15 },
+    w: { rec: 35, sup: 20, pre: 25, act: 20 },
     hexColor: 'score', hexHeight: 'n', hexScale: 1, ptColor: 'ti', comFill: 'none', tblMode: 'com',
-    comunas: window.COMUNAS_BCN || null, sectorFC: null, loss: null, lossAgg: null,
+    comunas: window.COMUNAS_BCN || null, sectorFC: null,
     sectors: [], filtered: [], stats: null, comStats: null, regStats: null,
     regShown: 150, comSort: ['n', -1], regSort: ['orden', 1]
   };
@@ -256,7 +255,6 @@
     });
     S.sectors = secs;
     S.builtKey = S.secMode + ':' + S.h3Res + ':' + (sc ? sc.key : '');
-    aggregateLoss();
   }
   /** Celdas H3 cuyo centro cae en la comuna. Se calcula sobre el polígono simplificado a ≈1/8 del lado de la celda
       (no altera la cobertura de forma apreciable y es mucho más rápido en la costa) y se guarda en caché por resolución. */
@@ -293,27 +291,6 @@
       const pt = [lon, lat]; const s = arr.find(s => GEO.inBox(pt, s.bbox) && GEO.pipGeom(pt, s.geom)); return s ? s.i : -1;
     }
     const i = S.secKey && S.secKey.get(h3.latLngToCell(lat, lon, S.h3Res)); return i == null ? -1 : i;
-  }
-  /** Agrega los píxeles de pérdida satelital (Hansen/UMD) a los sectores actuales. */
-  function aggregateLoss() {
-    S.lossAgg = null; const L = S.loss; if (!L) return;
-    // La pérdida se descarga por alcance: si alguna comuna en alcance no está cubierta, no se usa (evita ceros falsos)
-    if (L.coms && S.scope && S.scope.coms.some(c => !L.coms.has(c))) return;
-    const bySec = new Float64Array(S.sectors.length), recSec = new Float64Array(S.sectors.length), byYear = {}, byCom = {}, byComYear = {};
-    const y1 = L.y1, cache = new Map();
-    for (let k = 0; k < L.n; k++) {
-      const y = L.year[k]; if (y < L.y0 || y > L.y1) continue;
-      const lon = L.lon[k], lat = L.lat[k], ha = L.ha[k];
-      let i;
-      if (S.secMode === 'poly') { const ck = (lon * 500 | 0) + ',' + (lat * 500 | 0); i = cache.get(ck); if (i == null) { i = sectorOfLL(lon, lat); cache.set(ck, i); } }
-      else i = sectorOfLL(lon, lat);
-      if (i < 0) continue;
-      byYear[y] = (byYear[y] || 0) + ha;
-      bySec[i] += ha; if (y >= y1 - 2) recSec[i] += ha;
-      const c = S.sectors[i].com; byCom[c] = (byCom[c] || 0) + ha;
-      const cy = byComYear[c] || (byComYear[c] = {}); cy[y] = (cy[y] || 0) + ha;
-    }
-    S.lossAgg = { bySec, recSec, byYear, byCom, byComYear };
   }
 
   // =====================================================================
@@ -374,17 +351,14 @@
     }
     // Índice de prioridad (normalizado sobre las celdas en alcance)
     const L = v => Math.log1p(v);
-    const LA = S.lossAgg;
-    st.forEach((x, i) => { x.loss = LA ? LA.bySec[i] : 0; x.lossRec = LA ? LA.recSec[i] : 0; });
-    const mx = { n: 0, si: 0, P: 0, rec: 0, loss: 0 };
-    for (const i of idx) { const x = st[i]; mx.loss = Math.max(mx.loss, L(x.loss)); mx.n = Math.max(mx.n, L(x.n)); mx.si = Math.max(mx.si, L(x.si)); mx.P = Math.max(mx.P, L(x.P)); mx.rec = Math.max(mx.rec, L(x.rec)); }
-    const W = S.w, wPer = LA ? W.per : 0, wsum = (W.rec + W.sup + W.pre + W.act + wPer) || 1;
+    const mx = { n: 0, si: 0, P: 0, rec: 0 };
+    for (const i of idx) { const x = st[i]; mx.n = Math.max(mx.n, L(x.n)); mx.si = Math.max(mx.si, L(x.si)); mx.P = Math.max(mx.P, L(x.P)); mx.rec = Math.max(mx.rec, L(x.rec)); }
+    const W = S.w, wsum = (W.rec + W.sup + W.pre + W.act) || 1;
     const c = (v, m) => m > 0 ? L(v) / m : 0;
     st.forEach(x => {
       if (!x.scope) { x.score = 0; x.cls = 'Fuera de filtro'; return; }
-      x.score = 100 * (W.rec * c(x.n, mx.n) + W.sup * c(x.si, mx.si) + W.pre * c(x.P, mx.P) + W.act * c(x.rec, mx.rec) + wPer * c(x.loss, mx.loss)) / wsum;
-      x.cls = x.n === 0 && x.P === 0 && x.loss < 1 ? 'Sin registros' : clsOf(x.score);
-      x.lossNoRec = !!LA && x.n === 0 && x.loss >= (S.lossMinHa || 2);
+      x.score = 100 * (W.rec * c(x.n, mx.n) + W.sup * c(x.si, mx.si) + W.pre * c(x.P, mx.P) + W.act * c(x.rec, mx.rec)) / wsum;
+      x.cls = x.n === 0 && x.P === 0 ? 'Sin registros' : clsOf(x.score);
       x.gap = x.n === 0 && x.P >= 2 && x.nbHits >= 3;
       x.old = span >= 6 && x.n >= 3 && x.rec === 0;
       x.trend = x.prev > 0 ? (x.rec - x.prev) / x.prev : (x.rec > 0 ? 1 : 0);
@@ -394,7 +368,7 @@
 
   function comunaStats(recs, st) {
     const out = {};
-    COMUNAS.forEach(c => { out[c] = { com: c, reg: regOfCom(c), lossHa: S.lossAgg ? (S.lossAgg.byCom[c] || 0) : null, lossNoRecHa: S.lossAgg ? 0 : null, n: 0, si: 0, sf: 0, rec: 0, prev: 0, den: 0, pro: 0, nat: 0, cna: 0, secs: 0, secsW: 0, gaps: 0, hot: 0, scores: [], months: Array(12).fill(0), years: {} }; });
+    COMUNAS.forEach(c => { out[c] = { com: c, reg: regOfCom(c), n: 0, si: 0, sf: 0, rec: 0, prev: 0, den: 0, pro: 0, nat: 0, cna: 0, secs: 0, secsW: 0, gaps: 0, hot: 0, scores: [], months: Array(12).fill(0), years: {} }; });
     const recSecs = {};   // sectores donde caen los registros de cada comuna (respaldo para comunas sin sectores propios)
     recs.forEach(r => {
       const o = out[r.com]; if (!o) return;
@@ -409,7 +383,7 @@
     });
     S.sectors.forEach((s, i) => {
       const o = out[s.com]; if (!o || !st[i].scope) return;
-      o.secs++; if (st[i].n > 0) o.secsW++; else if (o.lossNoRecHa != null) o.lossNoRecHa += st[i].loss; if (st[i].gap) o.gaps++; if (st[i].gi && st[i].gi[0] === 'h') o.hot++;
+      o.secs++; if (st[i].n > 0) o.secsW++; if (st[i].gap) o.gaps++; if (st[i].gi && st[i].gi[0] === 'h') o.hot++;
       o.scores.push(st[i].score);
     });
     const areas = {}; if (S.comunas) S.comunas.features.forEach(f => { areas[f.properties.com] = f.properties.area; });
@@ -431,12 +405,11 @@
   /** Comparativo regional: agrega las estadísticas comunales. */
   function regionStats(cs) {
     const out = {};
-    REG_ORDER.forEach(c => { out[c] = { reg: c, nombre: rn(c), orden: REG[c].orden, area: REG[c].area || 0, n: 0, si: 0, sf: 0, rec: 0, prev: 0, pro: 0, nat: 0, coms: 0, comsW: 0, secs: 0, secsW: 0, gaps: 0, hot: 0, top: [], lossHa: S.lossAgg ? 0 : null, months: Array(12).fill(0), years: {}, scope: false }; });
+    REG_ORDER.forEach(c => { out[c] = { reg: c, nombre: rn(c), orden: REG[c].orden, area: REG[c].area || 0, n: 0, si: 0, sf: 0, rec: 0, prev: 0, pro: 0, nat: 0, coms: 0, comsW: 0, secs: 0, secsW: 0, gaps: 0, hot: 0, top: [], months: Array(12).fill(0), years: {}, scope: false }; });
     Object.values(cs).forEach(o => {
       const g = out[o.reg]; if (!g) return;
       ['n', 'si', 'sf', 'rec', 'prev', 'pro', 'nat', 'secs', 'secsW', 'gaps', 'hot'].forEach(k => { g[k] += o[k]; });
       o.months.forEach((v, i) => { g.months[i] += v; }); Object.entries(o.years).forEach(([y, v]) => { g.years[y] = (g.years[y] || 0) + v; });
-      if (g.lossHa != null) g.lossHa += o.lossHa || 0;
       g.coms++; if (o.n) g.comsW++;
       if (!o.prestado) g.top.push(...o.scores.slice(0, 3));   // no contar dos veces sectores de otra comuna
       if (o.scope) g.scope = true;
@@ -514,7 +487,6 @@
       'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 4, 8, 12, 40],
       'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.2, '#ffe3b380', 0.45, '#ffb45e', 0.7, '#f47230', 1, '#d9381e'],
       'heatmap-opacity': 0.85 } });
-    map.addLayer({ id: 'gfw', type: 'raster', source: { type: 'raster', tiles: [gfwUrl()], tileSize: 256, attribution: 'Pérdida de cobertura arbórea: Hansen/UMD/Google/USGS/NASA, vía Global Forest Watch' }, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.9 } });
     map.addLayer({ id: 'labels', type: 'raster', source: 'labels', layout: { visibility: 'none' } });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'recs', filter: ['has', 'point_count'], paint: {
       'circle-color': ['step', ['get', 'point_count'], '#519ced', 50, '#338ced', 250, '#1b64be'],
@@ -587,9 +559,7 @@
     });
   }
 
-  function gfwUrl() { const L = S.gfwYears || [2012, 2025]; return `https://tiles.globalforestwatch.org/umd_tree_cover_loss/latest/dynamic/{z}/{x}/{y}.png?start_year=${L[0]}&end_year=${L[1]}&tree_cover_density_threshold=30&render_type=true_color`; }
   function setBasemap(k) {
-    if (k.startsWith('eox-') && window.SAT) SAT.ensureEox(k.slice(4), map, 'bm-');
     map.getStyle().layers.filter(l => l.id.startsWith('bm-')).forEach(l => map.setLayoutProperty(l.id, 'visibility', l.id === 'bm-' + k ? 'visible' : 'none'));
   }
 
@@ -606,17 +576,16 @@
     if ($('#lyHeat').checked) map.getSource('recs-heat').setData({ type: 'FeatureCollection', features: pf });   // oculto: no se envía
     updateInsets(pf);
     // Sectores
-    let mxN = 1, mxLoss = 1; for (const x of st) if (x.scope) { if (x.n > mxN) mxN = x.n; if (x.loss > mxLoss) mxLoss = x.loss; }
+    let mxN = 1; for (const x of st) if (x.scope && x.n > mxN) mxN = x.n;
     const feats = [], withEmpty = $('#lyEmpty').checked, gapOn = $('#lyGap').checked;
     S.sectors.forEach((sec, i) => {
       const x = st[i]; if (!x.scope) return;
-      if (x.n === 0 && !withEmpty && !x.gap && !(S.hexColor === 'loss' && x.loss > 0)) return;
+      if (x.n === 0 && !withEmpty && !x.gap) return;
       let col;
       if (S.hexColor === 'score') col = prioColor(x.score);
       else if (S.hexColor === 'n') col = ramp(RAMP_N, Math.log1p(x.n) / Math.log1p(mxN));
-      else if (S.hexColor === 'loss') col = x.loss > 0 ? ramp(RAMP_LOSS, Math.log1p(x.loss) / Math.log1p(mxLoss)) : '#3a434e';
       else col = GI[x.gi || 'ns'][0];
-      const on = (x.n > 0 || (S.hexColor === 'loss' && x.loss > 0)) ? 1 : 0;
+      const on = x.n > 0 ? 1 : 0;
       feats.push({ type: 'Feature', id: i, geometry: secGeom(sec), properties: { i, n: x.n, on, col, gap: x.gap && gapOn ? 1 : 0 } });
     });
     map.getSource('sectors').setData({ type: 'FeatureCollection', features: feats });
@@ -646,7 +615,6 @@
     if ($('#lyHex').checked) {
       if (S.hexColor === 'score') sec.push(`<div class="lg-sec"><div class="lg-title">Índice de prioridad del sector</div><div class="ramp" style="background:linear-gradient(90deg,${RAMP_PRIO.map(s => s[1] + ' ' + s[0] + '%').join(',')})"></div><div class="ramp-l"><span>0 · baja</span><span>20</span><span>40</span><span>60</span><span>100 · muy alta</span></div></div>`);
       else if (S.hexColor === 'n') sec.push(`<div class="lg-sec"><div class="lg-title">N° de fiscalizaciones por sector</div><div class="ramp" style="background:linear-gradient(90deg,${RAMP_N.map(s => s[1] + ' ' + s[0] * 100 + '%').join(',')})"></div><div class="ramp-l"><span>1</span><span>escala log.</span><span>máx.</span></div></div>`);
-      else if (S.hexColor === 'loss') sec.push(`<div class="lg-sec"><div class="lg-title">Pérdida de cobertura arbórea por sector (ha, Hansen/UMD)</div><div class="ramp" style="background:linear-gradient(90deg,${RAMP_LOSS.map(s => s[1] + ' ' + s[0] * 100 + '%').join(',')})"></div><div class="ramp-l"><span>poca</span><span>escala log.</span><span>máx.</span></div>${S.lossAgg ? '' : '<div class="lg-row">Calcule la pérdida en la pestaña Satélite</div>'}</div>`);
       else sec.push(`<div class="lg-sec"><div class="lg-title">Puntos calientes (Getis-Ord Gi*)</div>${['h99', 'h95', 'h90', 'ns'].map(k => `<div class="lg-row"><span class="sw" style="background:${GI[k][0]}"></span>${GI[k][1]}</div>`).join('')}</div>`);
       if (S.secMode === 'hex') sec.push(`<div class="lg-row" style="color:var(--text-muted)">Celdas H3 resolución ${S.h3Res} (≈${String(H3_INFO[S.h3Res].km2).replace('.', ',')} km²)</div>`);
       if ($('#lyGap').checked) sec.push(`<div class="lg-row"><span class="sw" style="border:2px dashed #ffd25e"></span>Brecha: sin registros junto a focos</div>`);
@@ -702,14 +670,13 @@
     const tag = x.cls === 'Sin registros' ? '#8a96a3' : prioColor(x.score);
     return `<div class="pop"><h4>Sector ${esc(s.name)} · ${dn(s.com)}</h4>
       <span class="tag" style="background:${tag}">Prioridad ${esc(x.cls.toLowerCase())} · ${fmt(x.score)}</span>
-      ${x.gap ? ' <span class="tag" style="background:#ffd25e">Brecha</span>' : ''}${x.lossNoRec ? ' <span class="tag" style="background:#e24d8b">Pérdida sin registros</span>' : ''}${x.old ? ' <span class="tag" style="background:#9dc8f7">Foco sin registros recientes</span>' : ''}
+      ${x.gap ? ' <span class="tag" style="background:#ffd25e">Brecha</span>' : ''}${x.old ? ' <span class="tag" style="background:#9dc8f7">Foco sin registros recientes</span>' : ''}
       <dl>${s.h3 ? `<dt>ID H3</dt><dd><span class="mono">${s.h3}</span> <button class="btn" data-act="copyH3" data-v="${s.h3}" title="Copiar ID H3">Copiar</button></dd><dt>Resolución</dt><dd>H3 res. ${S.h3Res}</dd>` : ''}<dt>Región</dt><dd>${esc(rn(regOfCom(s.com)))}</dd><dt>Fiscalizaciones</dt><dd><strong>${x.n}</strong> (${S.y0}–${S.y1})</dd>
       <dt>Últimos 3 años</dt><dd>${x.rec} · 3 años previos: ${x.prev}</dd>
       <dt>Sup. infraccionada</dt><dd>${fmt(x.si, 2)} ha</dd>
       <dt>Presión vecina</dt><dd>${fmt(x.P, 1)} registros en el entorno</dd>
       <dt>Gi*</dt><dd>z = ${fmt(x.z || 0, 2)} · ${GI[x.gi || 'ns'][1]}</dd>
       <dt>Último registro</dt><dd>${x.last ?? '—'}</dd>
-      ${S.lossAgg ? `<dt>Pérdida satelital</dt><dd>${fmt(x.loss, 1)} ha (${S.loss.y0}–${S.loss.y1})${x.lossNoRec ? ' · <strong>sin registros</strong>' : ''}</dd>` : ''}
       <dt>Superficie sector</dt><dd>${fmt(s.area, 1)} km²</dd>
       <dt>Centro (UTM)</dt><dd>${GEO.fmtUTM(s.c[0], s.c[1])}</dd></dl>
       <div class="acts"><button class="btn accent" data-act="secReport" data-v="${i}">Informe del sector</button><button class="btn" data-act="secRecs" data-v="${i}">Ver registros</button></div></div>`;
@@ -728,8 +695,6 @@
       map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
     });
     map.on('click', e => {
-      const satL = ['loss-pt'].filter(l => map.getLayer(l));
-      if (satL.length && map.queryRenderedFeatures(e.point, { layers: satL }).length) return;
       const layers = ['clusters', 'pts', 'sec-flat', 'sec-empty', 'com-fill'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none');
       const f = map.queryRenderedFeatures(e.point, { layers });
       if (!f.length) return;
@@ -948,14 +913,12 @@
     $('#listGap').innerHTML = gaps.map(i => sectorItem(i, `${st[i].nbHits} vecinos<br>con registros`)).join('') || '<div class="empty">No se detectan brechas con los filtros actuales.</div>';
     const old = idx.filter(i => st[i].old).sort((a, b) => st[b].n - st[a].n).slice(0, 20);
     $('#listOld').innerHTML = old.map(i => sectorItem(i, `último<br>${st[i].last}`)).join('') || `<div class="empty">${S.y1 - S.y0 + 1 < 6 ? 'Requiere un período de al menos 6 años.' : 'No se detectan.'}</div>`;
-    const ln = idx.filter(i => st[i].lossNoRec).sort((a, b) => st[b].loss - st[a].loss).slice(0, 20);
-    $('#listLoss').innerHTML = S.lossAgg ? (ln.map(i => sectorItem(i, `${fmt(st[i].loss, 1)} ha<br>perdidas`)).join('') || '<div class="empty">No hay sectores sin registros con pérdida relevante.</div>') : '<div class="empty">Calcule la pérdida satelital en la pestaña «Satélite».</div>';
     const hot = idx.filter(i => st[i].gi && st[i].gi[0] === 'h' && st[i].n > 0).sort((a, b) => st[b].z - st[a].z).slice(0, 20);
     $('#listHot').innerHTML = hot.map(i => sectorItem(i, `z ${fmt(st[i].z, 2)}<br>${GI[st[i].gi][1]}`)).join('') || '<div class="empty">Sin puntos calientes significativos.</div>';
     $$('#tab-prioridad .pitem').forEach(el => el.onclick = () => flyToSector(+el.dataset.sec));
   }
   function initWeights() {
-    const lab = { rec: 'Recurrencia', sup: 'Superficie infraccionada', pre: 'Presión vecina', act: 'Actividad reciente', per: 'Pérdida satelital*' };
+    const lab = { rec: 'Recurrencia', sup: 'Superficie infraccionada', pre: 'Presión vecina', act: 'Actividad reciente' };
     $('#weights').innerHTML = Object.keys(S.w).map(k => `<div class="wrow"><span>${lab[k]}</span><input type="range" min="0" max="100" step="5" value="${S.w[k]}" data-w="${k}"><output>${S.w[k]}</output></div>`).join('');
     $$('#weights input').forEach(i => i.oninput = debounce(() => { S.w[i.dataset.w] = +i.value; i.nextElementSibling.textContent = i.value; refresh(true); }, 120));
   }
@@ -972,10 +935,10 @@
     const multi = S.scope && S.scope.regs.size > 1;
     sortRows(cs, S.comSort, o => dn(o.com));
     const [k, dir] = S.comSort;
-    const cols = [['com', 'Comuna']].concat(multi ? [['reg', 'Región']] : []).concat([['n', 'N°'], ['si', 'Sup. inf. (ha)'], ['dens', '/100 km²'], ['trend', 'Tend.'], ['pPro', 'Proactiva'], ['pEmpty', 'Sect. sin reg.'], ['gaps', 'Brechas']]).concat(S.lossAgg ? [['lossHa', 'Pérdida sat. (ha)'], ['lossNoRecHa', 'Pérd. sin reg. (ha)']] : []).concat([['prio', 'Prioridad']]);
+    const cols = [['com', 'Comuna']].concat(multi ? [['reg', 'Región']] : []).concat([['n', 'N°'], ['si', 'Sup. inf. (ha)'], ['dens', '/100 km²'], ['trend', 'Tend.'], ['pPro', 'Proactiva'], ['pEmpty', 'Sect. sin reg.'], ['gaps', 'Brechas']]).concat([['prio', 'Prioridad']]);
     $('#tblCom').innerHTML = `<thead><tr>${cols.map(([c, l]) => `<th data-k="${c}">${l}${c === k ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th></tr></thead><tbody>${cs.map(o => `<tr>
       <td>${dn(o.com)}</td>${multi ? `<td>${esc(rn(o.reg))}</td>` : ''}<td>${o.n}</td><td>${fmt(o.si, 1)}</td><td>${o.dens != null ? fmt(o.dens, 1) : '–'}</td>
-      ${trendTd(o.trend)}<td>${pct(o.pPro)}</td><td>${pct(o.pEmpty)}</td><td>${o.gaps}</td>${S.lossAgg ? `<td>${fmt(o.lossHa, 0)}</td><td>${fmt(o.lossNoRecHa, 0)}</td>` : ''}
+      ${trendTd(o.trend)}<td>${pct(o.pPro)}</td><td>${pct(o.pEmpty)}</td><td>${o.gaps}</td>
       <td><span class="dotc" style="background:${prioColor(o.prio)}"></span>${fmt(o.prio)}</td>
       <td class="acts"><button class="link" data-z="${esc(o.com)}">Ver</button><button class="link" data-r="${esc(o.com)}">Informe</button></td></tr>`).join('')}</tbody>`;
     $$('#tblCom th[data-k]').forEach(th => th.onclick = () => { const c = th.dataset.k; S.comSort = [c, S.comSort[0] === c ? -S.comSort[1] : (c === 'com' ? 1 : -1)]; renderComunas(); });
@@ -986,10 +949,10 @@
     const rs = Object.values(S.regStats);
     sortRows(rs, S.regSort, g => g.nombre);
     const [k, dir] = S.regSort;
-    const cols = [['orden', 'Región'], ['n', 'N°'], ['si', 'Sup. inf. (ha)'], ['dens', '/100 km²'], ['trend', 'Tend.'], ['pPro', 'Proactiva'], ['comsW', 'Comunas c/ reg.'], ['gaps', 'Brechas'], ['hot', 'Pto. caliente']].concat(S.lossAgg ? [['lossHa', 'Pérdida sat. (ha)']] : []).concat([['prio', 'Prioridad']]);
+    const cols = [['orden', 'Región'], ['n', 'N°'], ['si', 'Sup. inf. (ha)'], ['dens', '/100 km²'], ['trend', 'Tend.'], ['pPro', 'Proactiva'], ['comsW', 'Comunas c/ reg.'], ['gaps', 'Brechas'], ['hot', 'Pto. caliente']].concat([['prio', 'Prioridad']]);
     $('#tblCom').innerHTML = `<thead><tr>${cols.map(([c, l]) => `<th data-k="${c}">${l}${c === k ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th></tr></thead><tbody>${rs.map(g => `<tr class="${g.scope ? '' : 'dim'}">
       <td><button class="link" data-only="${g.reg}" title="Filtrar sólo esta región">${esc(g.nombre)}</button></td><td>${fmt(g.n)}</td><td>${fmt(g.si, 1)}</td><td>${g.dens != null ? fmt(g.dens, 2) : '–'}</td>
-      ${trendTd(g.trend)}<td>${pct(g.pPro)}</td><td>${g.comsW} / ${g.coms}</td><td>${g.gaps}</td><td>${g.hot}</td>${S.lossAgg ? `<td>${g.scope ? fmt(g.lossHa, 0) : '–'}</td>` : ''}
+      ${trendTd(g.trend)}<td>${pct(g.pPro)}</td><td>${g.comsW} / ${g.coms}</td><td>${g.gaps}</td><td>${g.hot}</td>
       <td>${g.scope ? `<span class="dotc" style="background:${prioColor(g.prio)}"></span>${fmt(g.prio)}` : '–'}</td>
       <td class="acts"><button class="link" data-z="${g.reg}">Ver</button><button class="link" data-r="${g.reg}">Informe</button></td></tr>`).join('')}</tbody>`;
     $$('#tblCom th[data-k]').forEach(th => th.onclick = () => { const c = th.dataset.k; S.regSort = [c, S.regSort[0] === c ? -S.regSort[1] : (c === 'orden' ? 1 : -1)]; renderComunas(); });
@@ -1171,10 +1134,10 @@
   };
   const sectorRowsSorted = () => S.sectors.map((s, i) => [s, S.stats[i]]).filter(([, x]) => x.scope).sort((a, b) => b[1].score - a[1].score);
   $('#expSectors').onclick = () => {
-    const head = ['Sector', 'ID H3', 'Resolución H3', 'Región', 'Comuna', 'Índice prioridad', 'Clase', 'N° fiscalizaciones', 'Últimos 3 años', '3 años previos', 'Sup. infraccionada (ha)', 'Presión vecina', 'Gi* z', 'Punto caliente', 'Brecha', 'Foco sin registros recientes', 'Último año', 'Pérdida satelital (ha)', 'Longitud centro', 'Latitud centro', 'Este UTM', 'Norte UTM', 'Huso UTM', 'Área (km²)'];
+    const head = ['Sector', 'ID H3', 'Resolución H3', 'Región', 'Comuna', 'Índice prioridad', 'Clase', 'N° fiscalizaciones', 'Últimos 3 años', '3 años previos', 'Sup. infraccionada (ha)', 'Presión vecina', 'Gi* z', 'Punto caliente', 'Brecha', 'Foco sin registros recientes', 'Último año', 'Longitud centro', 'Latitud centro', 'Este UTM', 'Norte UTM', 'Huso UTM', 'Área (km²)'];
     const rows = sectorRowsSorted().map(([s, x]) => {
       const u = GEO.toUTM(s.c[0], s.c[1]) || [];
-      return [s.name, s.h3 || '', s.h3 ? S.h3Res : '', rn(regOfCom(s.com)), dn(s.com), csvNum(x.score, 1), x.cls, x.n, x.rec, x.prev, csvNum(x.si), csvNum(x.P, 1), csvNum(x.z || 0), GI[x.gi || 'ns'][1], x.gap ? 'Sí' : 'No', x.old ? 'Sí' : 'No', x.last ?? '', S.lossAgg ? csvNum(x.loss, 2) : '', csvNum(s.c[0], 6), csvNum(s.c[1], 6), u[0] ? Math.round(u[0]) : '', u[1] ? Math.round(u[1]) : '', u[2] || '', csvNum(s.area, 2)];
+      return [s.name, s.h3 || '', s.h3 ? S.h3Res : '', rn(regOfCom(s.com)), dn(s.com), csvNum(x.score, 1), x.cls, x.n, x.rec, x.prev, csvNum(x.si), csvNum(x.P, 1), csvNum(x.z || 0), GI[x.gi || 'ns'][1], x.gap ? 'Sí' : 'No', x.old ? 'Sí' : 'No', x.last ?? '', csvNum(s.c[0], 6), csvNum(s.c[1], 6), u[0] ? Math.round(u[0]) : '', u[1] ? Math.round(u[1]) : '', u[2] || '', csvNum(s.area, 2)];
     });
     download(`sectores_prioridad_${S.y0}-${S.y1}.csv`, '﻿' + [head].concat(rows).map(r => r.map(csvCell).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
   };
@@ -1184,7 +1147,7 @@
         sector: s.name, id_h3: s.h3 || null, resolucion_h3: s.h3 ? S.h3Res : null, region: rn(regOfCom(s.com), true), comuna: dn(s.com), indice_prioridad: +x.score.toFixed(1), clase: x.cls,
         n_fiscalizaciones: x.n, ultimos_3_anios: x.rec, previos_3_anios: x.prev, sup_infraccionada_ha: +x.si.toFixed(2), presion_vecina: +x.P.toFixed(1),
         gi_z: +(x.z || 0).toFixed(2), punto_caliente: GI[x.gi || 'ns'][1], brecha: !!x.gap, foco_sin_registros_recientes: !!x.old, ultimo_anio: x.last ?? null,
-        perdida_satelital_ha: S.lossAgg ? +x.loss.toFixed(2) : null, lon_centro: +s.c[0].toFixed(6), lat_centro: +s.c[1].toFixed(6), area_km2: +s.area.toFixed(3) } })) };
+        lon_centro: +s.c[0].toFixed(6), lat_centro: +s.c[1].toFixed(6), area_km2: +s.area.toFixed(3) } })) };
     download(`sectores_prioridad_${S.y0}-${S.y1}.geojson`, JSON.stringify(fc), 'application/geo+json');
   };
 
@@ -1235,5 +1198,5 @@
     };
     idle(paso);
   })();
-  window.__VISOR = { gfwUrl, H3_INFO, secGeom, S, D, CM, REG, REG_ORDER, map, refresh, rebuild, aggregateLoss, sectorOfLL, flyToSector, showPopup, dn, rn, regTitle, regOfCom, fmt, esc, comBounds, regBounds, scopeBounds, CHILE_BOUNDS, RASTER, setBasemap, switchTab, COMUNAS, updateMap, scopeTitle };
+  window.__VISOR = { H3_INFO, secGeom, S, D, CM, REG, REG_ORDER, map, refresh, rebuild, sectorOfLL, flyToSector, showPopup, dn, rn, regTitle, regOfCom, fmt, esc, comBounds, regBounds, scopeBounds, CHILE_BOUNDS, RASTER, setBasemap, switchTab, COMUNAS, updateMap, scopeTitle };
 })();

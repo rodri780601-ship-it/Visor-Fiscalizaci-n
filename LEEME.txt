@@ -4,8 +4,8 @@ VISOR DE FISCALIZACIONES CON INFRACCIÓN · CHILE
 CÓMO ABRIRLO
 - Abra index.html con doble clic (Chrome, Edge o Firefox recientes). No requiere instalación
   ni servidor.
-- Requiere internet para los mapas base, las imágenes satelitales y el análisis NDVI.
-  Las librerías (MapLibre, Chart.js, h3-js, proj4, shpjs, geotiff.js) van incluidas en /lib.
+- Requiere internet para los mapas base.
+  Las librerías (MapLibre, Chart.js, h3-js, proj4, shpjs) van incluidas en /lib.
 - También puede publicarse tal cual en cualquier servidor web (GitHub Pages, intranet).
 
 CONTENIDO
@@ -24,14 +24,6 @@ CONTENIDO
   polígonos propios (pestaña «Datos» › capa de sectores).
   Índice de prioridad ponderable, puntos calientes Gi*, brechas y focos históricos.
 - Pestaña «Territorio»: tabla de comunas o de regiones, ordenable; un clic filtra.
-- Pestaña «Satélite»:
-  1) Pérdida de cobertura arbórea Hansen/UMD (Landsat 30 m) para las regiones/comunas del
-     alcance: antes de descargar muestra el número de teselas y el tiempo estimado; permite
-     cancelar y guarda lo descargado por región en el navegador (IndexedDB). En el norte
-     (Arica a Coquimbo) hay poca cobertura arbórea y la señal es escasa.
-  2) Comparación antes/después con deslizador sobre mosaicos Sentinel-2 (EOX).
-  3) Caídas de NDVI con escenas Sentinel-2 L2A (10 m) en el área visible; el huso UTM se
-     calcula por longitud (12 Pascua, 17 Juan Fernández, 18 y 19 continente).
 - Informes imprimibles: nacional (comparativo regional y ranking de comunas), regional
   (comparativo comunal), comunal y de sector.
 - Pestaña «Datos»: calidad de las coordenadas por región y CSV de los puntos con problemas.
@@ -74,5 +66,3 @@ ADVERTENCIAS
   haber sido fiscalizado o haberlo sido sin hallazgos.
 - Una comuna más pequeña que una celda H3 puede no tener sectores propios (el centro de cada
   celda cae en una vecina); su prioridad se calcula con los sectores donde caen sus registros.
-- Las alertas satelitales indican cambios de cobertura (cosechas autorizadas, incendios,
-  etc.), no infracciones. Úselas para priorizar verificaciones.

@@ -183,27 +183,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 }
 .layers .sub-opts label.chk{flex-direction:row;color:var(--text-primary);font-size:12px;margin:2px 0}
 .row2 input{width:100%}
-/* ---------- satélite ---------- */
-#map2{position:absolute;inset:0;pointer-events:none;z-index:1}
-.swipe{position:absolute;top:0;bottom:0;width:0;z-index:4;left:50%}
-.swipe-handle{position:absolute;top:0;bottom:0;left:-2px;width:4px;background:#fff;cursor:ew-resize;box-shadow:0 0 8px rgba(0,0,0,.6)}
-.swipe-handle::after{content:'⟷';position:absolute;top:50%;left:-16px;width:36px;height:36px;margin-top:-18px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-weight:700}
-.swipe span{position:absolute;top:12px;background:rgba(15,20,26,.85);color:#fff;padding:3px 8px;border-radius:5px;font-size:12px;white-space:nowrap}
-.sw-l{right:10px}.sw-r{left:10px}
-.progress{position:relative;height:18px;background:var(--surface-3);border-radius:5px;margin-top:8px;overflow:hidden}
-.progress div{position:absolute;inset:0 auto 0 0;background:var(--accent);width:0;transition:width .2s}
-.progress span{position:relative;font-size:11px;padding-left:8px;line-height:18px;color:#fff;text-shadow:0 0 3px #000}
-.sub-l{display:flex;flex-direction:column;gap:3px;color:var(--text-secondary);font-size:11.5px;margin:4px 0}
-.res-kpi{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
-.res-kpi div{background:var(--surface-1);border-radius:6px;padding:6px 8px}
-.res-kpi b{display:block;font-size:15px}
-.res-kpi span{color:var(--text-secondary);font-size:10.5px}
-.mini-chart{position:relative;height:130px;margin:6px 0}
-.chk-inline{display:flex;gap:10px;flex-wrap:wrap}
-
 .card-in>label.chk{flex-direction:row;color:var(--text-primary);font-size:12px}
 .tab{padding:11px 4px;font-size:11.5px}
-.legend-inline{font-size:11px;color:var(--text-secondary);margin:6px 0}
 
 /* ---------- Escala nacional ---------- */
 .clu-n{pointer-events:none;color:#fff;font-size:11px;font-weight:700;text-shadow:0 1px 2px #000;line-height:1}

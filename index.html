@@ -29,15 +29,6 @@
         </optgroup>
         <optgroup label="Imágenes satelitales">
           <option value="sat">Esri World Imagery (alta resolución)</option>
-          <option value="eox-2025">Sentinel-2 2025 (EOX, 10 m)</option>
-          <option value="eox-2024">Sentinel-2 2024 (EOX)</option>
-          <option value="eox-2023">Sentinel-2 2023 (EOX)</option>
-          <option value="eox-2022">Sentinel-2 2022 (EOX)</option>
-          <option value="eox-2021">Sentinel-2 2021 (EOX)</option>
-          <option value="eox-2020">Sentinel-2 2020 (EOX)</option>
-          <option value="eox-2019">Sentinel-2 2019 (EOX)</option>
-          <option value="eox-2018">Sentinel-2 2018 (EOX)</option>
-          <option value="eox-2016">Sentinel-2 2016 (EOX)</option>
         </optgroup>
       </select>
     </label>
@@ -90,8 +81,6 @@
   <!-- ===================== MAPA ===================== -->
   <main class="mapwrap">
     <div id="map"></div>
-    <div id="map2" hidden></div>
-    <div class="swipe" id="swipe" hidden><div class="swipe-handle"></div><span class="sw-l" id="swLabA"></span><span class="sw-r" id="swLabB"></span></div>
     <div class="map-banner" id="bcnBanner" hidden>
       Sin límites comunales cargados: los sectores se calculan sólo alrededor de los registros.
       <button class="link" id="bannerLoad">Cargar mapa comunal de la BCN</button>
@@ -104,7 +93,6 @@
           <option value="score">Índice de prioridad</option>
           <option value="n">N° de fiscalizaciones</option>
           <option value="gi">Puntos calientes (Gi*)</option>
-          <option value="loss">Pérdida satelital (ha)</option>
         </select></label>
         <label class="chk"><input type="checkbox" id="lyEmpty" checked> Sectores sin registros</label>
         <label class="chk"><input type="checkbox" id="lyGap" checked> Brechas (sin registros junto a focos)</label>
@@ -145,7 +133,6 @@
       <button class="tab" data-tab="prioridad">Prioridades</button>
       <button class="tab" data-tab="comunas">Territorio</button>
       <button class="tab" data-tab="registros">Registros</button>
-      <button class="tab" data-tab="satelite">Satélite</button>
       <button class="tab" data-tab="informes">Informes</button>
       <button class="tab" data-tab="datos">Datos</button>
     </nav>
@@ -173,7 +160,7 @@
       <div class="card-in">
         <h3>Ponderación del índice de prioridad</h3>
         <div class="weights" id="weights"></div>
-        <p class="hint">El índice (0–100) combina, por sector: recurrencia (N° de fiscalizaciones con infracción), superficie infraccionada, presión de sectores vecinos y actividad reciente (últimos 3 años del período). Cada componente se normaliza respecto del sector máximo. *La pérdida satelital sólo se considera después de calcularla en la pestaña «Satélite».</p>
+        <p class="hint">El índice (0–100) combina, por sector: recurrencia (N° de fiscalizaciones con infracción), superficie infraccionada, presión de sectores vecinos y actividad reciente (últimos 3 años del período). Cada componente se normaliza respecto del sector máximo.</p>
       </div>
       <div class="list-head"><h3>Sectores prioritarios</h3><span><button class="link" id="expSectors">CSV</button> · <button class="link" id="expSectorsGeo">GeoJSON</button></span></div>
       <div class="plist" id="listTop"></div>
@@ -183,9 +170,6 @@
       <div class="list-head"><h3>Focos históricos sin registros recientes</h3></div>
       <p class="hint">≥3 registros en el período, pero ninguno en los últimos 3 años. Verificar si es por menor control o por disminución real.</p>
       <div class="plist" id="listOld"></div>
-      <div class="list-head"><h3>Pérdida de cobertura en sectores sin registros</h3></div>
-      <p class="hint">Sectores sin fiscalizaciones con infracción donde los satélites detectan pérdida de cobertura arbórea (Hansen/UMD). Candidatos a verificación en terreno.</p>
-      <div class="plist" id="listLoss"></div>
       <div class="list-head"><h3>Puntos calientes estadísticamente significativos (Gi*)</h3></div>
       <div class="plist" id="listHot"></div>
     </section>
@@ -201,55 +185,6 @@
         <span><button class="link" id="expCSV">CSV</button> · <button class="link" id="expGeo">GeoJSON</button></span></div>
       <div class="reglist" id="regList"></div>
       <button class="btn block" id="regMore" hidden>Mostrar más</button>
-    </section>
-
-    <section class="tabpane" id="tab-satelite">
-      <div class="card-in">
-        <h3>1 · Pérdida anual de cobertura arbórea</h3>
-        <p class="hint">Hansen/UMD Global Forest Change (Landsat, 30 m, cobertura ≥ 30 %), vía Global Forest Watch. Detecta remoción de dosel año a año desde 2001.</p>
-        <div class="row2">
-          <label>Desde <select id="gfwY0"></select></label>
-          <label>Hasta <select id="gfwY1"></select></label>
-        </div>
-        <label class="chk"><input type="checkbox" id="gfwShow"> Mostrar píxeles de pérdida en el mapa</label>
-        <label class="sub-l">Opacidad <input type="range" id="gfwOp" min="0.2" max="1" step="0.05" value="0.9"></label>
-        <button class="btn accent block" id="gfwCalc">Calcular pérdida para el alcance filtrado</button>
-        <p class="hint">Sólo se descargan las teselas de las regiones o comunas filtradas. Antes de empezar se indica cuántas son y cuánto tardarán; lo descargado queda guardado en este navegador por región.</p>
-        <div class="progress" id="gfwProg" hidden><div></div><span></span></div>
-        <div id="gfwRes"></div>
-      </div>
-      <div class="card-in">
-        <h3>2 · Comparar imágenes Sentinel-2 (antes / después)</h3>
-        <p class="hint">Mosaicos anuales sin nubes «Sentinel-2 cloudless» (EOX, 10 m). Deslice la línea divisoria sobre el mapa.</p>
-        <div class="row2">
-          <label>Antes (izquierda) <select id="swA"></select></label>
-          <label>Después (derecha) <select id="swB"></select></label>
-        </div>
-        <button class="btn block" id="swToggle">Activar comparación</button>
-      </div>
-      <div class="card-in">
-        <h3>3 · Detección de pérdida de vegetación (NDVI Sentinel-2)</h3>
-        <p class="hint">Compara el NDVI de dos temporadas con escenas Sentinel-2 L2A (10 m, Copernicus/AWS Earth Search), enmascara nubes y marca las caídas de vigor. Analiza el área visible del mapa (máx. ≈ 900 km²): acérquese al sector de interés.</p>
-        <div class="row2">
-          <label>Temporada A <select id="ndA"></select></label>
-          <label>Temporada B <select id="ndB"></select></label>
-          <label>Meses <select id="ndSeason">
-            <option value="12-3">Dic – mar (verano)</option>
-            <option value="1-2">Ene – feb</option>
-            <option value="11-4">Nov – abr</option>
-          </select></label>
-          <label>Nubosidad máx. <select id="ndCloud"><option>20</option><option selected>40</option><option>60</option></select></label>
-          <label>Caída NDVI moderada <input type="number" id="ndTm" value="0.15" step="0.05" min="0.05" max="0.6"></label>
-          <label>Caída NDVI severa <input type="number" id="ndTs" value="0.30" step="0.05" min="0.1" max="0.8"></label>
-          <label>Parche mínimo (ha) <input type="number" id="ndMin" value="0.5" step="0.1" min="0.05"></label>
-          <label>Cercanía a registro (m) <input type="number" id="ndDist" value="1000" step="100" min="100"></label>
-        </div>
-        <label class="chk"><input type="checkbox" id="ndGain"> Mostrar también aumentos de NDVI</label>
-        <button class="btn accent block" id="ndRun">Analizar área visible</button>
-        <div class="progress" id="ndProg" hidden><div></div><span></span></div>
-        <div id="ndRes"></div>
-      </div>
-      <p class="hint">Las alertas satelitales indican <strong>cambios</strong>, no infracciones: cosechas autorizadas de plantaciones, incendios, deslizamientos o diferencias de fenología también reducen el NDVI. Úselas para priorizar verificaciones.</p>
     </section>
 
     <section class="tabpane" id="tab-informes">
@@ -293,8 +228,6 @@
           <li>Coordenadas UTM de salida: huso según la longitud (12 en Isla de Pascua, 17 en Juan Fernández, 18 o 19 en el continente).</li>
           <li>Puntos calientes: estadístico Getis-Ord Gi* sobre el N° de registros por sector, con vecindad de primer orden. Confianza 90/95/99 % para z ≥ 1,65 / 1,96 / 2,58.</li>
           <li>Presión vecina: registros en sectores contiguos (primer anillo) + 0,5 × segundo anillo.</li>
-          <li>Fuentes satelitales (gratuitas, sin clave): Hansen/UMD/Google/USGS/NASA Global Forest Change vía Global Forest Watch (CC BY 4.0); Sentinel-2 L2A de Copernicus servido por AWS/Element 84 Earth Search; mosaicos Sentinel-2 cloudless de EOX (2016 CC BY 4.0; 2018 en adelante CC BY-NC-SA 4.0, uso no comercial).</li>
-          <li>Detección NDVI: se marca pérdida donde el NDVI de la temporada A es ≥ 0,45 y cae al menos el umbral elegido en la temporada B. Nubes, sombras, agua y nieve se excluyen con la capa SCL; se mosaican hasta 8 escenas por temporada.</li>
         </ul>
         <p class="hint" id="metaInfo"></p>
       </div>
@@ -326,7 +259,6 @@
 <script src="lib/chart.umd.js"></script>
 <script src="lib/proj4.js"></script>
 <script src="lib/shp.min.js"></script>
-<script src="lib/geotiff.js"></script>
 <!-- index.html?prueba carga los datos sintéticos de herramientas/datos_prueba.py (prueba/data.js) -->
 <script>document.write('<script src="' + (/[?&]prueba\b/.test(location.search) ? 'prueba/data.js' : 'js/data.js') + '"><\/script>');</script>
 <script src="js/data_loader.js"></script>
@@ -336,6 +268,5 @@
 <script src="js/geo.js"></script>
 <script src="js/report.js"></script>
 <script src="js/app.js"></script>
-<script src="js/sat.js"></script>
 </body>
 </html>
