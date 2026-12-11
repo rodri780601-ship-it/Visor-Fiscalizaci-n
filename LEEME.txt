@@ -9,24 +9,47 @@ CÓMO ABRIRLO
 - También puede publicarse tal cual en cualquier servidor web (GitHub Pages, intranet).
 
 CONTENIDO
-- Filtros: región (de norte a sur), provincia y comuna en cascada; período, meses, superficie,
-  tipo de bosque, infracción, actividad, subtipo, origen, estado, oficina, calidad de las
-  coordenadas y búsqueda por N° de informe. El botón «sólo» deja un único valor.
-- Mapa con vista inicial de Chile continental y recuadros para Isla de Pascua y Juan Fernández.
-  Capas de regiones (contorno), comunas (contorno desde zoom 7, relleno opcional), puntos
-  agrupados con conteo a escala nacional e individuales desde zoom 10, y mapa de calor.
+- Filtros siempre visibles: período, región (de norte a sur), provincia y comuna en cascada,
+  tipo de bosque, tipo de infracción y tipo de actividad. Bajo «Más filtros»: meses,
+  superficie, subtipo, origen, estado, oficina, calidad de las coordenadas y búsqueda por
+  N° de informe. El botón «sólo» deja un único valor. Los filtros activos se muestran como
+  etiquetas que se quitan con un clic; «Limpiar todo» vuelve al estado inicial.
+- Mapa según el alcance, con miga de pan «Chile › Región › Comuna» para volver atrás:
+    nacional  coroplético por región (N°, densidad por 1.000 km² o prioridad); al pasar el
+              mouse muestra las cifras y un clic filtra la región. Sectores opcionales.
+    regional  comunas coloreadas, sectores H3 y puntos (agrupados bajo zoom 10).
+    comunal   sectores H3 y puntos individuales.
+  El panel «Capas» parte plegado, con una minileyenda; al abrirlo muestra las capas y la
+  leyenda completa. Los recuadros de Isla de Pascua y Juan Fernández aparecen a escala
+  nacional cuando hay registros en esas comunas (o siempre, si se marca en «Capas»).
 - Sectores: celdas H3 cuya resolución depende del alcance filtrado:
     nacional            resolución 5 (≈ 253 km²)
     una o más regiones  resolución 6 (≈ 36 km², por defecto) o 7
     una comuna          resolución 7 (≈ 5 km², por defecto) u 8
   Se ofrece sólo lo que no supera ~40.000 celdas. Cada sector se nombra <ABR>-<nnn> (sigla de
   la comuna) y lleva su ID H3 en popups, CSV, GeoJSON e informes. También pueden usarse
-  polígonos propios (pestaña «Datos» › capa de sectores).
+  polígonos propios («Registros y calidad» › «Calidad y fuentes» › capa de sectores).
   Índice de prioridad ponderable, puntos calientes Gi*, brechas y focos históricos.
-- Pestaña «Territorio»: tabla de comunas o de regiones, ordenable; un clic filtra.
+- Pestañas: Resumen, Prioridades, Territorio (tabla de comunas o de regiones, ordenable;
+  un clic filtra), Registros y calidad (lista de fiscalizaciones; calidad de las coordenadas
+  por región y CSV de los puntos con problemas) e Informes.
 - Informes imprimibles: nacional (comparativo regional y ranking de comunas), regional
   (comparativo comunal), comunal y de sector.
-- Pestaña «Datos»: calidad de las coordenadas por región y CSV de los puntos con problemas.
+
+ESTRUCTURA DEL CÓDIGO (js/)
+Guiones clásicos, sin módulos ni compilación; comparten el objeto window.VISOR y se cargan
+en este orden desde index.html:
+    estado.js     utilidades, paletas, cartografía, registros, grupos, estado S y alcance
+    filtros.js    reglas de filtro, panel de filtros, etiquetas, cascada y «sólo»
+    sectores.js   grilla H3 o polígonos, vecindad e indicadores por sector, comuna y región
+    mapa.js       MapLibre: capas, leyenda, popups, recuadros, cartografía BCN
+    panel.js      pestañas, gráficos, tablas, registros, calidad, miga de pan
+    exportar.js   CSV / GeoJSON y contexto de los informes
+    app.js        arranque y ciclo principal (refresh); window.__VISOR para pruebas
+  Además: data.js y data_loader.js (fiscalizaciones), comunas_bcn.js y regiones_bcn.js
+  (cartografía), geo.js (geometría, UTM, lectura de shapefiles) y report.js (informes).
+  Prueba automática con navegador sin interfaz: npm install, luego npm run prueba
+  (opciones en pruebas/prueba_visor.mjs; las capturas quedan en pruebas/capturas/).
 
 ACTUALIZAR LOS DATOS
 Requisitos (una vez): Python 3 y
@@ -59,7 +82,7 @@ Cada punto se clasifica con los polígonos comunales completos:
   otra_comuna  cae en Chile, pero en otra comuna; se mantiene la ubicación
   fuera        no cae en Chile con ningún huso; no se mapea
   sin          la fiscalización no tiene coordenadas
-El filtro «Calidad de las coordenadas» y la pestaña «Datos» permiten revisarlos.
+El filtro «Calidad de las coordenadas» y «Registros y calidad» › «Calidad y fuentes» permiten revisarlos.
 
 ADVERTENCIAS
 - La planilla contiene sólo fiscalizaciones CON infracción: un sector sin registros puede no
