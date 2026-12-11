@@ -157,10 +157,13 @@
       res = okc.some(c => c.res === def) ? def : (okc.length ? okc[0].res : ch[0].res);
     }
     const km = v => String(v).replace('.', ',');
-    $('#h3Res').innerHTML = ch.map(c => `<option value="${c.res}" ${c.est > MAX_CELDAS ? 'disabled' : ''}>Res ${c.res} (≈${km(H3_INFO[c.res].km2)} km², lado ≈${km(H3_INFO[c.res].lado)} km) · ≈${fmt(c.est)} celdas${c.est > MAX_CELDAS ? ' — demasiadas' : ''}</option>`).join('');
+    // Opción corta («Res 6 · ≈36 km²»); el detalle (lado y N° de celdas) va en la línea de ayuda
+    const sup = v => v >= 10 ? fmt(v) : km(v);
+    $('#h3Res').innerHTML = ch.map(c => `<option value="${c.res}" ${c.est > MAX_CELDAS ? 'disabled' : ''}>Res ${c.res} · ≈${sup(H3_INFO[c.res].km2)} km²</option>`).join('');
     $('#h3Res').value = res;
     const over = ch.filter(c => c.est > MAX_CELDAS);
-    $('#h3Warn').innerHTML = `Alcance actual: ${NIVEL_TXT[sc.nivel]} · resoluciones disponibles: ${RES_NIVEL[sc.nivel].join(' y ')}.` +
+    $('#h3Warn').innerHTML = ch.map(c => `Res ${c.res}: lado ≈${km(H3_INFO[c.res].lado)} km, ≈${fmt(c.est)} celdas${c.est > MAX_CELDAS ? ' (demasiadas)' : ''}`).join(' · ') +
+      `<br>Alcance actual: ${NIVEL_TXT[sc.nivel]} · resoluciones disponibles: ${RES_NIVEL[sc.nivel].join(' y ')}.` +
       (over.length ? `<br>⚠ La resolución ${over.map(c => c.res).join(' y ')} generaría ≈${fmt(over[0].est)} celdas (máximo ${fmt(MAX_CELDAS)}). Filtre menos regiones o una sola comuna para usarla.` : '') +
       (sc.nivel === 'nacional' ? '<br>Filtre una región para usar resolución 6 o 7, o una comuna para 7 u 8.' : '');
     return res;
@@ -547,7 +550,10 @@
       } catch (e) { console.warn('Recuadro ' + x.name, e); }
       el.onclick = () => map.fitBounds(x.bounds, { padding: 40, duration: 1500 });
     });
-    const tog = () => { const show = map.getZoom() < 6.2 && $('#lyInsets').checked; $('#insets').hidden = !show; if (show) INSETS.forEach(x => x.map && x.map.resize()); };
+    const tog = () => { const show = map.getZoom() < 6.2 && $('#lyInsets').checked; $('#insets').hidden = !show; if (show) INSETS.forEach(x => {
+      // Los minimapas se crean dentro de #insets oculto (tamaño 0): al mostrarse hay que redimensionar y volver a encuadrar
+      if (x.map) { x.map.resize(); x.map.fitBounds(x.bounds, { padding: 8, duration: 0 }); }
+    }); };
     map.on('zoomend', tog); $('#lyInsets').onchange = tog; tog();
   }
   function updateInsets(feats) {
@@ -832,7 +838,14 @@
   function switchTab(t) {
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
     $$('.tabpane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + t));
+    if (t === 'comunas') hintTabla();
   }
+  /** Aviso «desplace para ver más columnas» cuando la tabla territorial no cabe en el panel. */
+  function hintTabla() {
+    const w = $('#tblCom') && $('#tblCom').parentElement, h = $('#tblHint');
+    if (w && h) h.hidden = !(w.scrollWidth > w.clientWidth + 2);
+  }
+  window.addEventListener('resize', debounce(hintTabla, 200));
   $$('.tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
   let chYear, chMonth, chTf;
@@ -944,6 +957,7 @@
     $$('#tblCom th[data-k]').forEach(th => th.onclick = () => { const c = th.dataset.k; S.comSort = [c, S.comSort[0] === c ? -S.comSort[1] : (c === 'com' ? 1 : -1)]; renderComunas(); });
     $$('#tblCom [data-z]').forEach(b => b.onclick = () => handleAct('comZoom', b.dataset.z));
     $$('#tblCom [data-r]').forEach(b => b.onclick = () => handleAct('comReport', b.dataset.r));
+    hintTabla();
   }
   function renderRegiones() {
     const rs = Object.values(S.regStats);
@@ -959,6 +973,7 @@
     $$('#tblCom [data-only]').forEach(b => b.onclick = () => handleAct('regOnly', b.dataset.only));
     $$('#tblCom [data-z]').forEach(b => b.onclick = () => handleAct('regZoom', b.dataset.z));
     $$('#tblCom [data-r]').forEach(b => b.onclick = () => handleAct('regReport', b.dataset.r));
+    hintTabla();
   }
   $$('#tblMode button').forEach(b => b.onclick = () => { S.tblMode = b.dataset.m; renderComunas(); });
 
@@ -992,7 +1007,7 @@
       <div class="qrow"><span>Coordenadas fuera de Chile</span><strong>${fmt(q.fuera || 0)}</strong></div>
       <div class="qrow"><span>Sin coordenadas registradas</span><strong>${fmt(q.sin || 0)}</strong></div>
       <h4>Puntos por región</h4>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>Región</th><th>En su comuna</th><th>Huso corregido</th><th>Otra comuna</th><th>Fuera de Chile</th><th>Fisc. sin coord.</th></tr></thead>
+      <div class="table-wrap"><table class="tbl qtab"><thead><tr><th>Región</th><th title="Puntos en su comuna declarada">En comuna</th><th title="Puntos ubicados con huso corregido">Huso corr.</th><th title="Puntos que caen en otra comuna de Chile">Otra com.</th><th title="Puntos fuera de Chile">Fuera</th><th title="Fiscalizaciones sin coordenadas">Sin coord.</th></tr></thead>
       <tbody>${rows}<tr><td><strong>Total</strong></td><td><strong>${fmt(tp.ok)}</strong></td><td><strong>${fmt(tp.huso)}</strong></td><td><strong>${fmt(tp.otra_comuna)}</strong></td><td><strong>${fmt(tp.fuera)}</strong></td><td><strong>${fmt(q.sin || 0)}</strong></td></tr></tbody></table></div>
       <p><button class="link" id="expQual">Descargar CSV de puntos con huso corregido, en otra comuna o fuera de Chile</button></p>
       <p class="hint">Clasificación hecha con los polígonos comunales completos de la BCN (herramientas/generar_datos.py). «Otra comuna»: el punto cae en Chile, pero no en la comuna declarada; se mantiene su ubicación. Las fiscalizaciones sin ubicación válida se cuentan en los totales y en las tablas, pero no en el mapa ni en los sectores.</p>`;
@@ -1181,7 +1196,8 @@
   };
 
   // ---------- Arranque ----------
-  $('#subtitle').textContent = `${META.fuente || 'Base SAFF'} · ${fmt(D.length)} fiscalizaciones · ${Y_MIN}–${Y_MAX} · datos al ${(META.corte || '').split('-').reverse().join('-')}`;
+  $('#subtitle').title = META.fuente || '';   // fuente completa; en la línea va la versión corta
+  $('#subtitle').textContent = `${(META.fuente || 'Base SAFF').replace(/\s*\(.*\)\s*$/, '')} · ${fmt(D.length)} fiscalizaciones · ${Y_MIN}–${Y_MAX} · datos al ${(META.corte || '').split('-').reverse().join('-')}`;
   $('#metaInfo').textContent = `Archivo de origen: ${META.archivo || ''}. Fecha de corte: ${META.corte || ''}. Datos generados el ${META.generado || '–'}.`;
   initFilters(); initCharts(); initWeights();
   refresh();

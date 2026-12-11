@@ -1,0 +1,12 @@
+{
+  "name": "visor-fiscalizaciones",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Visor de fiscalizaciones forestales con infracción (CONAF). Sólo dependencias de prueba: el visor no requiere build.",
+  "scripts": {
+    "prueba": "node pruebas/prueba_visor.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
