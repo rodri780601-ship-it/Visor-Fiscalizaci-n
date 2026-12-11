@@ -48,6 +48,7 @@
       <button class="link" id="btnReset">Restablecer</button>
     </div>
     <div class="count-banner"><strong id="nFiltered">0</strong> de <span id="nTotal">0</span> fiscalizaciones</div>
+    <div class="activos" id="activos" hidden></div>
 
     <section class="fgroup">
       <h3>Período</h3>
@@ -58,24 +59,29 @@
       <div class="chips" id="yearQuick">
         <button data-q="3">Últimos 3 años</button><button data-q="5">Últimos 5</button><button data-q="all">Todo</button>
       </div>
-      <h4>Meses</h4>
-      <div class="months" id="months"></div>
-    </section>
-
-    <section class="fgroup">
-      <h3>Superficie infraccionada (ha)</h3>
-      <div class="row2">
-        <label>Mínimo <input type="number" id="siMin" min="0" step="0.1" placeholder="0"></label>
-        <label>Máximo <input type="number" id="siMax" min="0" step="0.1" placeholder="sin tope"></label>
-      </div>
     </section>
 
     <div id="groups"></div>
 
-    <section class="fgroup">
-      <h3>Búsqueda</h3>
-      <input type="search" id="q" placeholder="N° informe o ID de fiscalización">
-    </section>
+    <details class="mas" id="masFiltros">
+      <summary>Más filtros <span id="nMas"></span></summary>
+      <section class="fgroup">
+        <h3>Meses</h3>
+        <div class="months" id="months"></div>
+      </section>
+      <section class="fgroup">
+        <h3>Superficie infraccionada (ha)</h3>
+        <div class="row2">
+          <label>Mínimo <input type="number" id="siMin" min="0" step="0.1" placeholder="0"></label>
+          <label>Máximo <input type="number" id="siMax" min="0" step="0.1" placeholder="sin tope"></label>
+        </div>
+      </section>
+      <div id="groupsMas"></div>
+      <section class="fgroup">
+        <h3>Búsqueda</h3>
+        <input type="search" id="q" placeholder="N° informe o ID de fiscalización">
+      </section>
+    </details>
   </aside>
 
   <!-- ===================== MAPA ===================== -->
@@ -86,8 +92,9 @@
       <button class="link" id="bannerLoad">Cargar mapa comunal de la BCN</button>
     </div>
     <nav class="migas" id="migas" aria-label="Alcance del mapa"></nav>
-    <div class="layers card" id="layersCard">
-      <h3>Capas</h3>
+    <div class="layers card collapsed" id="layersCard">
+      <div class="ly-head"><button class="ly-btn" id="btnCapas" aria-expanded="false">Capas <span class="car">▾</span></button><div class="mini-ley" id="miniLey"></div></div>
+      <div class="ly-body">
       <div id="lyNacOpts">
         <label class="sel-l">Regiones · color <select id="regFill">
           <option value="n">N° de fiscalizaciones</option>
@@ -96,6 +103,7 @@
         </select></label>
         <label class="chk"><input type="checkbox" id="lyNacSec"> Mostrar sectores a escala nacional</label>
       </div>
+      <div id="lySecBlock">
       <label class="chk"><input type="checkbox" id="lyHex" checked> Sectores</label>
       <div class="sub-opts">
         <label>Color <select id="hexColor">
@@ -105,6 +113,7 @@
         </select></label>
         <label class="chk"><input type="checkbox" id="lyEmpty" checked> Sectores sin registros</label>
         <label class="chk"><input type="checkbox" id="lyGap" checked> Brechas (sin registros junto a focos)</label>
+      </div>
       </div>
       <label class="chk"><input type="checkbox" id="lyPts" checked> Fiscalizaciones (puntos)</label>
       <div class="sub-opts">
@@ -126,9 +135,10 @@
           <option value="prio">Prioridad comunal</option>
         </select></label>
       </div>
-      <label class="chk"><input type="checkbox" id="lyInsets" checked> Recuadros insulares (Pascua, Juan Fernández)</label>
+      <label class="chk"><input type="checkbox" id="lyInsets"> Recuadros insulares siempre visibles</label>
+      <div class="legend" id="legend"></div>
+      </div>
     </div>
-    <div class="legend card" id="legend"></div>
     <div class="insets" id="insets" hidden>
       <div class="inset" id="insetPascua" title="Ir a Isla de Pascua"><div class="inset-map"></div><span class="inset-l">Isla de Pascua</span></div>
       <div class="inset" id="insetJF" title="Ir al archipiélago Juan Fernández"><div class="inset-map"></div><span class="inset-l">Juan Fernández</span></div>
@@ -141,9 +151,8 @@
       <button class="tab active" data-tab="resumen">Resumen</button>
       <button class="tab" data-tab="prioridad">Prioridades</button>
       <button class="tab" data-tab="comunas">Territorio</button>
-      <button class="tab" data-tab="registros">Registros</button>
+      <button class="tab" data-tab="registros">Registros y calidad</button>
       <button class="tab" data-tab="informes">Informes</button>
-      <button class="tab" data-tab="datos">Datos</button>
     </nav>
 
     <section class="tabpane active" id="tab-resumen">
@@ -191,10 +200,35 @@
     </section>
 
     <section class="tabpane" id="tab-registros">
-      <div class="list-head"><h3 id="regTitle">Registros</h3>
-        <span><button class="link" id="expCSV">CSV</button> · <button class="link" id="expGeo">GeoJSON</button></span></div>
-      <div class="reglist" id="regList"></div>
-      <button class="btn block" id="regMore" hidden>Mostrar más</button>
+      <div class="seg" id="regMode"><button data-m="reg" class="on">Registros</button><button data-m="cal">Calidad y fuentes</button></div>
+      <div id="subRegistros">
+        <div class="list-head"><h3 id="regTitle">Registros</h3>
+          <span><button class="link" id="expCSV">CSV</button> · <button class="link" id="expGeo">GeoJSON</button></span></div>
+        <div class="reglist" id="regList"></div>
+        <button class="btn block" id="regMore" hidden>Mostrar más</button>
+      </div>
+      <div id="subCalidad" hidden>
+      <div class="card-in">
+        <h3>Cartografía base (Mapoteca BCN)</h3>
+        <div id="bcnStatus" class="hint"></div>
+        <button class="btn block" id="btnBCN2">Cargar / reemplazar límites comunales</button>
+        <button class="btn block" id="btnSect">Cargar capa de sectores (polígonos)</button>
+        <button class="link" id="btnClearGeo">Volver a la cartografía BCN incluida</button>
+      </div>
+      <div class="card-in"><h3>Calidad de las coordenadas</h3><div id="quality"></div></div>
+      <div class="card-in">
+        <h3>Notas metodológicas</h3>
+        <ul class="hint ul">
+          <li><strong>Importante:</strong> la planilla incluye sólo fiscalizaciones <em>con infracción</em> (corta no autorizada o incumplimiento del plan). Un sector «sin registros» puede no haberse fiscalizado o haberse fiscalizado sin hallazgos. Para distinguir ambos casos se requiere la base completa de fiscalizaciones.</li>
+          <li>Ubicación: primer punto UTM de mejor calidad de cada fiscalización (WGS 84). Cada punto se contrasta con la comuna declarada usando los polígonos completos de la BCN: si sólo cae en ella con otro huso (18, 19, 12 o 17), se corrige el huso; si cae en otra comuna de Chile, se mantiene y se marca.</li>
+          <li>Sectores: celdas hexagonales H3 (Uber, licencia Apache 2.0). La resolución depende del alcance: 5 (≈253 km²) para todo el país, 6 o 7 para una o más regiones y 7 u 8 para una comuna. Cada celda tiene un ID H3 global y estable.</li>
+          <li>Coordenadas UTM de salida: huso según la longitud (12 en Isla de Pascua, 17 en Juan Fernández, 18 o 19 en el continente).</li>
+          <li>Puntos calientes: estadístico Getis-Ord Gi* sobre el N° de registros por sector, con vecindad de primer orden. Confianza 90/95/99 % para z ≥ 1,65 / 1,96 / 2,58.</li>
+          <li>Presión vecina: registros en sectores contiguos (primer anillo) + 0,5 × segundo anillo.</li>
+        </ul>
+        <p class="hint" id="metaInfo"></p>
+      </div>
+      </div>
     </section>
 
     <section class="tabpane" id="tab-informes">
@@ -220,28 +254,6 @@
       </div>
     </section>
 
-    <section class="tabpane" id="tab-datos">
-      <div class="card-in">
-        <h3>Cartografía base (Mapoteca BCN)</h3>
-        <div id="bcnStatus" class="hint"></div>
-        <button class="btn block" id="btnBCN2">Cargar / reemplazar límites comunales</button>
-        <button class="btn block" id="btnSect">Cargar capa de sectores (polígonos)</button>
-        <button class="link" id="btnClearGeo">Volver a la cartografía BCN incluida</button>
-      </div>
-      <div class="card-in"><h3>Calidad de las coordenadas</h3><div id="quality"></div></div>
-      <div class="card-in">
-        <h3>Notas metodológicas</h3>
-        <ul class="hint ul">
-          <li><strong>Importante:</strong> la planilla incluye sólo fiscalizaciones <em>con infracción</em> (corta no autorizada o incumplimiento del plan). Un sector «sin registros» puede no haberse fiscalizado o haberse fiscalizado sin hallazgos. Para distinguir ambos casos se requiere la base completa de fiscalizaciones.</li>
-          <li>Ubicación: primer punto UTM de mejor calidad de cada fiscalización (WGS 84). Cada punto se contrasta con la comuna declarada usando los polígonos completos de la BCN: si sólo cae en ella con otro huso (18, 19, 12 o 17), se corrige el huso; si cae en otra comuna de Chile, se mantiene y se marca.</li>
-          <li>Sectores: celdas hexagonales H3 (Uber, licencia Apache 2.0). La resolución depende del alcance: 5 (≈253 km²) para todo el país, 6 o 7 para una o más regiones y 7 u 8 para una comuna. Cada celda tiene un ID H3 global y estable.</li>
-          <li>Coordenadas UTM de salida: huso según la longitud (12 en Isla de Pascua, 17 en Juan Fernández, 18 o 19 en el continente).</li>
-          <li>Puntos calientes: estadístico Getis-Ord Gi* sobre el N° de registros por sector, con vecindad de primer orden. Confianza 90/95/99 % para z ≥ 1,65 / 1,96 / 2,58.</li>
-          <li>Presión vecina: registros en sectores contiguos (primer anillo) + 0,5 × segundo anillo.</li>
-        </ul>
-        <p class="hint" id="metaInfo"></p>
-      </div>
-    </section>
   </aside>
 </div>
 

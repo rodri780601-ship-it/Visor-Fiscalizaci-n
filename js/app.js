@@ -87,6 +87,9 @@
   groupValues.qg = Object.keys(QLAB);
   const labelOf = (k, v) => k === 'reg' ? rn(v) : k === 'com' ? dn(v) : k === 'qg' ? QLAB[v] : v;
   const CASCADE = new Set(['reg', 'prov', 'com']);
+  // Filtros siempre visibles; el resto va plegado bajo «Más filtros»
+  const BASICOS = new Set(['reg', 'prov', 'com', 'tb', 'ti', 'tf']);
+  const CHIP_LAB = { reg: 'Regiones', prov: 'Provincias', com: 'Comunas', tb: 'Tipo de bosque', ti: 'Infracción', tf: 'Actividad', sub: 'Subtipo', ori: 'Origen', est: 'Estado', ofi: 'Oficina', qg: 'Calidad' };
 
   // ---------- Resolución H3 según el alcance ----------
   // Área media de celda (km²), lado medio (km) y zoom al acercarse a un sector
@@ -558,11 +561,18 @@
       } catch (e) { console.warn('Recuadro ' + x.name, e); }
       el.onclick = () => map.fitBounds(x.bounds, { padding: 40, duration: 1500 });
     });
-    const tog = () => { const show = map.getZoom() < 6.2 && $('#lyInsets').checked; $('#insets').hidden = !show; if (show) INSETS.forEach(x => {
+    map.on('zoomend', togInsets); $('#lyInsets').onchange = togInsets; togInsets();
+  }
+  /** Muestra los recuadros a escala país (zoom < 6,2) si hay registros en las islas, o siempre si el usuario lo pide. */
+  function togInsets() {
+    const conReg = nivelMapa() === 'nacional' && S.filtered.some(r => ISLAS.has(r.com));
+    const show = map.getZoom() < 6.2 && ($('#lyInsets').checked || conReg), el = $('#insets');
+    if (el.hidden === !show) return;
+    el.hidden = !show;
+    if (show) INSETS.forEach(x => {
       // Los minimapas se crean dentro de #insets oculto (tamaño 0): al mostrarse hay que redimensionar y volver a encuadrar
-      if (x.map) { x.map.resize(); x.map.fitBounds(x.bounds, { padding: 8, duration: 0 }); }
-    }); };
-    map.on('zoomend', tog); $('#lyInsets').onchange = tog; tog();
+      if (x.map) { x.map.resize(); x.map.fitBounds(x.bounds, { padding: 6, duration: 0 }); }
+    });
   }
   function updateInsets(feats) {
     INSETS.forEach(x => {
@@ -571,6 +581,7 @@
       const n = S.filtered.filter(r => r.com === x.com).length;
       $('#' + x.id + ' .inset-l').textContent = x.name + (n ? ' · ' + n : '');
     });
+    togInsets();
   }
 
   function setBasemap(k) {
@@ -640,7 +651,7 @@
     vis('pts-plain', $('#lyPts').checked && nivel !== 'region'); vis('heat', $('#lyHeat').checked);
     if (map.getLayer('pts-plain')) map.setLayerZoomRange('pts-plain', nac ? 10 : 0, 24);   // nacional: puntos sólo desde zoom 10
     vis('sec-flat', verSec); vis('sec-line', verSec);
-    vis('reg-fill', nac); $('#lyNacOpts').hidden = !nac;
+    vis('reg-fill', nac); $('#lyNacOpts').hidden = !nac; $('#lySecBlock').hidden = nac && !$('#lyNacSec').checked;
     if (map.getLayer('sec-empty')) map.setLayerZoomRange('sec-empty', S.secMode === 'poly' ? 0 : (EMPTY_MINZOOM[S.h3Res] || 0), 24);
     vis('sec-empty', withEmpty && verSec); vis('sec-gap', gapOn && verSec);
     vis('com-line', $('#lyCom').checked); vis('com-fill', $('#lyCom').checked && !nac); vis('reg-line', $('#lyReg').checked);
@@ -674,6 +685,16 @@
       sec.push(`<div class="lg-sec"><div class="lg-title">Comunas · ${t}</div><div class="ramp" style="background:linear-gradient(90deg,${g.join(',')})"></div><div class="ramp-l"><span>menor</span><span>mayor</span></div></div>`);
     }
     $('#legend').innerHTML = sec.join('') || '<span class="hint">Sin capas activas</span>';
+    // Mini-leyenda: sólo la capa principal del nivel actual
+    const grad = (r, pct) => `linear-gradient(90deg,${r.map(s => s[1] + ' ' + (pct ? s[0] : s[0] * 100) + '%').join(',')})`;
+    const mramp = (t, g, a, b) => `<span class="ml-t">${t}</span><span class="ml-a">${a}</span><i class="ml-r" style="background:${g}"></i><span class="ml-a">${b}</span>`;
+    let mini = '';
+    if (nac) mini = mramp('Regiones · ' + { n: 'N° fiscalizaciones', dens: 'por 1.000 km²', prio: 'prioridad' }[S.regFill], S.regFill === 'prio' ? grad(RAMP_PRIO, true) : grad(RAMP_COR), 'menos', 'más');
+    else if ($('#lyHex').checked && S.hexColor === 'score') mini = mramp('Sectores · prioridad', grad(RAMP_PRIO, true), '0', '100');
+    else if ($('#lyHex').checked && S.hexColor === 'n') mini = mramp('Sectores · N°', grad(RAMP_N), '1', 'máx.');
+    else if ($('#lyHex').checked) mini = '<span class="ml-t">Sectores · Gi*</span>' + ['h99', 'h95', 'h90'].map(k => `<i class="ml-s" style="background:${GI[k][0]}" title="${GI[k][1]}"></i>`).join('');
+    else if ($('#lyPts').checked && S.ptColor !== 'y') mini = '<span class="ml-t">Puntos</span>' + Object.entries(CAT[S.ptColor]).map(([k, v]) => `<i class="ml-s r" style="background:${v}" title="${esc(k)}"></i>`).join('');
+    $('#miniLey').innerHTML = mini;
     $('#legend').hidden = false;
   }
 
@@ -818,11 +839,45 @@
     $('#btnReset').onclick = () => {
       S.y0 = Y_MIN; S.y1 = Y_MAX; S.months.clear(); S.siMin = S.siMax = null; S.q = ''; S.regSector = null;
       GROUPS.forEach(([k]) => S.excl[k].clear());
-      $('#y0').value = S.y0; $('#y1').value = S.y1; $('#siMin').value = ''; $('#siMax').value = ''; $('#q').value = '';
-      $$('#months button').forEach(b => b.classList.remove('off'));
+      syncFilterUI();
       refresh();
     };
     renderGroups();
+  }
+  /** Lleva los controles de filtro al estado S (tras quitar una etiqueta o restablecer). */
+  function syncFilterUI() {
+    $('#y0').value = S.y0; $('#y1').value = S.y1;
+    $('#siMin').value = S.siMin ?? ''; $('#siMax').value = S.siMax ?? ''; $('#q').value = S.q;
+    $$('#months button').forEach(b => b.classList.toggle('off', S.months.has(+b.dataset.m)));
+    renderGroups();
+  }
+  /** Filtros activos, cada uno con su texto corto y la acción que lo quita. «mas» = está bajo «Más filtros». */
+  function filtrosActivos() {
+    const out = [];
+    if (S.y0 !== Y_MIN || S.y1 !== Y_MAX) out.push({ txt: S.y0 === S.y1 ? String(S.y0) : `${S.y0}–${S.y1}`, quitar: () => { S.y0 = Y_MIN; S.y1 = Y_MAX; } });
+    GROUPS.forEach(([k]) => {
+      if (!S.excl[k].size) return;
+      const vals = visibleValues(k), inc = vals.filter(v => !S.excl[k].has(v));
+      if (inc.length === vals.length) return;
+      const txt = !inc.length ? `${CHIP_LAB[k]}: ninguno` : inc.length <= 2 ? inc.map(v => labelOf(k, v)).join(', ') : `${CHIP_LAB[k]}: ${inc.length} de ${vals.length}`;
+      out.push({ mas: !BASICOS.has(k), txt, quitar: () => { S.excl[k].clear(); if (k === 'reg') { S.excl.prov.clear(); S.excl.com.clear(); } if (k === 'prov') S.excl.com.clear(); } });
+    });
+    if (S.months.size) out.push({ mas: true, txt: 'Sin ' + [...S.months].sort((a, b) => a - b).map(m => MESES[m - 1].toLowerCase()).join(', '), quitar: () => S.months.clear() });
+    if (S.siMin != null) out.push({ mas: true, txt: `≥ ${fmt(S.siMin, 1)} ha`, quitar: () => { S.siMin = null; } });
+    if (S.siMax != null) out.push({ mas: true, txt: `≤ ${fmt(S.siMax, 1)} ha`, quitar: () => { S.siMax = null; } });
+    if (S.q) out.push({ mas: true, txt: `Búsqueda «${S.q}»`, quitar: () => { S.q = ''; } });
+    return out;
+  }
+  /** Etiquetas removibles con los filtros activos, «Limpiar todo» y el contador de «Más filtros». */
+  function renderActivos() {
+    const act = filtrosActivos(), el = $('#activos');
+    el.hidden = !act.length;
+    el.innerHTML = act.map((a, i) => `<button class="act-chip" data-i="${i}" title="Quitar este filtro">${esc(a.txt)}<span class="x" aria-hidden="true">×</span></button>`).join('') +
+      (act.length ? '<button class="link limpiar" id="btnLimpiar">Limpiar todo</button>' : '');
+    el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { act[+b.dataset.i].quitar(); syncFilterUI(); refresh(); });
+    if (act.length) $('#btnLimpiar').onclick = () => $('#btnReset').click();
+    const nm = act.filter(a => a.mas).length;
+    $('#nMas').textContent = nm ? `(${nm} activo${nm > 1 ? 's' : ''})` : '';
   }
   const collapsed = new Set(['prov', 'com', 'sub', 'ori', 'est', 'ofi']);
   /** Valores visibles de un grupo según la cascada Región → Provincia → Comuna (y oficina por región). */
@@ -834,7 +889,7 @@
     return groupValues[k];
   }
   function renderGroups() {
-    $('#groups').innerHTML = GROUPS.map(([k, label]) => {
+    const html = ([k, label]) => {
       const vals = visibleValues(k), hid = groupValues[k].length - vals.length;
       return `
       <section class="fgroup" data-g="${k}">
@@ -843,8 +898,10 @@
           <label class="opt"><input type="checkbox" value="${esc(v)}" ${S.excl[k].has(v) ? '' : 'checked'}><span>${esc(labelOf(k, v))}</span>${CASCADE.has(k) ? `<button class="only" data-only="${esc(v)}" title="Dejar sólo este valor">sólo</button>` : ''}<span class="c" data-c="${esc(v)}"></span></label>`).join('')}
         </div>
       </section>`;
-    }).join('');
-    $$('#groups .fgroup').forEach(sec => {
+    };
+    $('#groups').innerHTML = GROUPS.filter(([k]) => BASICOS.has(k)).map(html).join('');
+    $('#groupsMas').innerHTML = GROUPS.filter(([k]) => !BASICOS.has(k)).map(html).join('');
+    $$('#filters .fgroup[data-g]').forEach(sec => {
       const k = sec.dataset.g;
       sec.querySelector('h3').onclick = e => {
         const opts = sec.querySelector('.opts');
@@ -875,7 +932,7 @@
     }
     GROUPS.forEach(([k]) => {
       const byStr = new Map(); cnt[k].forEach((c, v) => byStr.set(String(v), c));   // búsqueda por texto, sin find() por opción
-      $$(`#groups .fgroup[data-g="${k}"] .opt`).forEach(o => {
+      $$(`#filters .fgroup[data-g="${k}"] .opt`).forEach(o => {
         const c = byStr.get(o.querySelector('input').value) || 0;
         o.querySelector('.c').textContent = fmt(c); o.classList.toggle('zero', c === 0);
       });
@@ -894,6 +951,7 @@
   /** Aviso «desplace para ver más columnas» cuando la tabla territorial no cabe en el panel. */
   function hintTabla() {
     const w = $('#tblCom') && $('#tblCom').parentElement, h = $('#tblHint');
+    if (!$('#tab-comunas').classList.contains('active')) return;   // oculta: medir forzaría un recálculo de diseño
     if (w && h) h.hidden = !(w.scrollWidth > w.clientWidth + 2);
   }
   window.addEventListener('resize', debounce(hintTabla, 200));
@@ -1130,7 +1188,7 @@
     S.comStats = comunaStats(S.filtered, S.stats);
     S.regStats = regionStats(S.comStats);
     $('#nFiltered').textContent = fmt(S.filtered.length); $('#nTotal').textContent = fmt(D.length);
-    updateGroupCounts(); renderSummary(); renderPriority(); renderComunas(); renderRecords(); renderScopeSelect(); updateTitle(); renderMigas(); updateMap();
+    updateGroupCounts(); renderActivos(); renderSummary(); renderPriority(); renderComunas(); renderRecords(); renderScopeSelect(); updateTitle(); renderMigas(); updateMap();
     if (!keepPopup && popup) popup.remove();
     if (scopeCambio && prev && ready) fitScope();
     S.tRefresh = Math.round(performance.now() - t0);
@@ -1196,7 +1254,12 @@
   $('#secMode').onchange = e => { S.secMode = e.target.value; $('#h3Res').disabled = S.secMode === 'poly'; rebuild(); };
   $('#h3Res').onchange = e => { S.h3Res = +e.target.value; rebuild(); };
   $('#basemap').onchange = e => setBasemap(e.target.value);
-  $('.layers h3').onclick = () => $('#layersCard').classList.toggle('collapsed');
+  $('#btnCapas').onclick = () => { const c = $('#layersCard').classList.toggle('collapsed'); $('#btnCapas').setAttribute('aria-expanded', String(!c)); };
+  // «Registros y calidad»: dos sub-secciones
+  $$('#regMode button').forEach(b => b.onclick = () => {
+    $$('#regMode button').forEach(x => x.classList.toggle('on', x === b));
+    $('#subRegistros').hidden = b.dataset.m !== 'reg'; $('#subCalidad').hidden = b.dataset.m !== 'cal';
+  });
   $('#btnLabels').onclick = () => { const on = $('#btnLabels').getAttribute('aria-pressed') !== 'true'; $('#btnLabels').setAttribute('aria-pressed', on); $('#btnLabels').textContent = 'Etiquetas: ' + (on ? 'sí' : 'no'); map.setLayoutProperty('labels', 'visibility', on ? 'visible' : 'none'); };
   $('#btnShade').onclick = () => { const on = $('#btnShade').getAttribute('aria-pressed') !== 'true'; $('#btnShade').setAttribute('aria-pressed', on); $('#btnShade').textContent = 'Sombreado: ' + (on ? 'sí' : 'no'); map.setLayoutProperty('hillshade', 'visibility', on ? 'visible' : 'none'); };
   $('#btnToggleFilters').onclick = () => $('#filters').classList.toggle('open');

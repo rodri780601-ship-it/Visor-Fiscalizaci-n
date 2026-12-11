@@ -56,7 +56,7 @@ async function medirRefresh(page) {
     const V = window.__VISOR, t = [];
     for (let k = 0; k < 5; k++) { const a = performance.now(); V.refresh(true); t.push(performance.now() - a); }
     t.sort((x, y) => x - y);
-    return Math.round(t[2]);
+    return `${Math.round(t[2])} ms (mín. ${Math.round(t[0])})`;   // mediana y mínimo de 5: el mínimo es menos sensible a la CPU compartida
   });
 }
 
@@ -120,6 +120,29 @@ async function recorrido(page) {
   log(`  miga «Chile»: nivel=${e.nivel} filtradas=${e.filtradas}`); if (e.nivel !== 'nacional') falla = true;
 }
 
+/** Filtros básicos/avanzados y etiquetas de filtros activos. */
+async function filtrosUI(page) {
+  const chips = () => page.evaluate(() => [...document.querySelectorAll('#activos .act-chip')].map(b => b.textContent.replace('×', '').trim()));
+  const mas = () => page.evaluate(() => document.querySelector('#nMas').textContent);
+  const basicos = await page.evaluate(() => [...document.querySelectorAll('#groups .fgroup')].map(s => s.dataset.g).join(','));
+  const avanz = await page.evaluate(() => [...document.querySelectorAll('#groupsMas .fgroup')].map(s => s.dataset.g).join(','));
+  log(`  básicos: ${basicos} · bajo «Más filtros»: ${avanz}`);
+  await page.evaluate(() => { document.querySelector('.fgroup[data-g="reg"] button.only[data-only="10"]').click(); });
+  await page.evaluate(() => { const i = document.querySelector('.fgroup[data-g="tb"] input[value="Plantación"]'); i.click(); });
+  await page.evaluate(() => { document.querySelector('#masFiltros').open = true; document.querySelector('#months button[data-m="1"]').click(); });
+  await page.evaluate(() => { const y = document.querySelector('#y0'); y.value = '2020'; y.dispatchEvent(new Event('change')); });
+  await page.waitForTimeout(800);
+  log(`  etiquetas: ${JSON.stringify(await chips())} · más filtros: «${await mas()}» · ${(await estado(page)).filtradas} registros`);
+  await page.screenshot({ path: resolve(CAPT, 'filtros_activos.png') });
+  await page.evaluate(() => [...document.querySelectorAll('#activos .act-chip')].find(b => /bosque/i.test(b.textContent)).click());
+  await page.waitForTimeout(300);
+  log(`  tras quitar «tipo de bosque»: ${JSON.stringify(await chips())} · casilla Plantación marcada: ${await page.evaluate(() => document.querySelector('.fgroup[data-g="tb"] input[value="Plantación"]').checked)}`);
+  await page.evaluate(() => document.querySelector('#btnLimpiar').click()); await page.waitForTimeout(2000);
+  const e = await estado(page);
+  log(`  «Limpiar todo»: ${JSON.stringify(await chips())} · ${e.filtradas} registros · nivel ${e.nivel}`);
+  if (e.filtradas !== e.n) falla = true;
+}
+
 /** Elementos de texto del panel/mapa cuyo contenido se corta o desborda horizontalmente. */
 async function desbordes(page) {
   return page.evaluate(() => {
@@ -154,13 +177,14 @@ try {
     if (solo.length && !solo.includes(nombre)) continue;
     await alcance(page, a);
     const e = await estado(page), r = await medirRefresh(page);
-    log(`${nombre.padEnd(9)} nivel=${e.nivel} res=${e.res} sectores=${e.sectores} filtradas=${e.filtradas} válidas=${e.validas} asignadas=${e.asignadas} refresh=${r} ms`);
+    log(`${nombre.padEnd(9)} nivel=${e.nivel} res=${e.res} sectores=${e.sectores} filtradas=${e.filtradas} válidas=${e.validas} asignadas=${e.asignadas} refresh=${r}`);
     if (e.validas !== e.asignadas) { log('  ✕ hay registros válidos sin sector'); falla = true; }
     await page.screenshot({ path: resolve(CAPT, `escala_${nombre}.png`) });
     if (arg.has('--csv')) log('  CSV:', await csvSectores(page, `sectores_${nombre}.csv`));
   }
   await alcance(page, null);
   if (arg.has('--recorrido')) await recorrido(page);
+  if (arg.has('--filtros')) await filtrosUI(page);
   if (arg.has('--informes')) await informes(page);
   await page.close();
 
@@ -176,6 +200,11 @@ try {
         await p.waitForTimeout(300);
         d.push(...(await desbordes(p)).map(x => `[${t}] ${x}`));
         await p.screenshot({ path: resolve(CAPT, `ancho_${w}_${t}.png`) });
+        if (t === 'registros') {   // segunda sub-sección: calidad y fuentes
+          await p.evaluate(() => document.querySelector('#regMode button[data-m="cal"]').click()); await p.waitForTimeout(200);
+          d.push(...(await desbordes(p)).map(x => `[calidad] ${x}`));
+          await p.screenshot({ path: resolve(CAPT, `ancho_${w}_calidad.png`) });
+        }
       }
       const mapa = await p.evaluate(() => { const m = document.querySelector('#map'); return Math.round(m.getBoundingClientRect().width / window.innerWidth * 100); });
       log(`Ancho ${w}px: mapa ${mapa} % del ancho; desbordes: ${d.length ? '\n    ' + [...new Set(d)].join('\n    ') : 'ninguno'}`);
