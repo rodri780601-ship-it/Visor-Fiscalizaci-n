@@ -84,7 +84,8 @@
   groupValues.prov = [...new Set(COMUNAS.map(c => COM_PROV[c]).filter(Boolean))].sort((a, b) => ((REG_ORDER.indexOf(PROV_REG[a]) - REG_ORDER.indexOf(PROV_REG[b])) || a.localeCompare(b, 'es')));
   groupValues.tb = Object.keys(CAT.tb).filter(v => groupValues.tb.includes(v)).concat(groupValues.tb.filter(v => !CAT.tb[v]));
   groupValues.qg = Object.keys(QLAB);
-  const labelOf = (k, v) => k === 'reg' ? rn(v) : k === 'com' ? dn(v) : k === 'qg' ? QLAB[v] : v;
+  groupValues.mes = MESES.map((_, i) => i + 1);
+  const labelOf = (k, v) => k === 'reg' ? rn(v) : k === 'com' ? dn(v) : k === 'qg' ? QLAB[v] : k === 'mes' ? MESES_L[v - 1][0].toUpperCase() + MESES_L[v - 1].slice(1) : v;
   const CASCADE = new Set(['reg', 'prov', 'com']);
 
   // ---------- Resolución H3 según el alcance ----------
@@ -98,8 +99,8 @@
 
   // ---------- Estado ----------
   const S = {
-    y0: Y_MIN, y1: Y_MAX, months: new Set(), siMin: null, siMax: null, q: '',
-    excl: Object.fromEntries(GROUPS.map(([k]) => [k, new Set()])),
+    y0: Y_MIN, y1: Y_MAX, siMin: null, siMax: null, q: '',
+    excl: Object.fromEntries(GROUPS.map(([k]) => [k, new Set()]).concat([['mes', new Set()]])),
     secMode: 'hex', h3Res: 5, scope: null, builtKey: null,
     w: { rec: 35, sup: 20, pre: 25, act: 20 },
     hexColor: 'score', hexHeight: 'n', hexScale: 1, ptColor: 'ti', comFill: 'none', tblMode: 'com',
@@ -297,9 +298,9 @@
   //  FILTROS
   // =====================================================================
   /** Filtros que no son de grupo (período, meses, superficie, búsqueda). */
-  function passesBase(r) {
+  function passesBase(r, sinMes) {
     if (r.y < S.y0 || r.y > S.y1) return false;
-    if (S.months.size && r.m && S.months.has(r.m)) return false;
+    if (!sinMes && r.m && S.excl.mes.has(r.m)) return false;
     if (S.siMin != null && r.si < S.siMin) return false;
     if (S.siMax != null && r.si > S.siMax) return false;
     if (S.q) {
@@ -743,10 +744,12 @@
 
   /** Deja en el filtro sólo el valor v del grupo k (región, provincia o comuna) y limpia los niveles inferiores. */
   function selectOnly(k, v) {
+    const ofi = elegidos('ofi');
     S.excl[k] = new Set(groupValues[k].filter(x => String(x) !== String(v)));
     if (k === 'reg') { S.excl.prov.clear(); S.excl.com.clear(); }
     if (k === 'prov') { S.excl.com.clear(); S.excl.reg.clear(); }
     if (k === 'com') { S.excl.prov.clear(); S.excl.reg.clear(); }
+    if (!visibleValues('ofi').some(o => ofi.includes(o))) S.excl.ofi.clear();   // oficina de otra región
     refresh();
   }
   function handleAct(act, v) {
@@ -773,35 +776,44 @@
     $('#y0').onchange = () => { S.y0 = +$('#y0').value; if (S.y0 > S.y1) { S.y1 = S.y0; $('#y1').value = S.y1; } refresh(); };
     $('#y1').onchange = () => { S.y1 = +$('#y1').value; if (S.y1 < S.y0) { S.y0 = S.y1; $('#y0').value = S.y0; } refresh(); };
     $$('#yearQuick button').forEach(b => b.onclick = () => { const q = b.dataset.q; S.y1 = Y_MAX; S.y0 = q === 'all' ? Y_MIN : Math.max(Y_MIN, Y_MAX - (+q) + 1); $('#y0').value = S.y0; $('#y1').value = S.y1; refresh(); });
-    $('#months').innerHTML = MESES.map((m, i) => `<button data-m="${i + 1}" title="Excluir/incluir ${MESES_L[i]}">${m}</button>`).join('');
-    $$('#months button').forEach(b => b.onclick = () => { const m = +b.dataset.m; S.months.has(m) ? S.months.delete(m) : S.months.add(m); b.classList.toggle('off', S.months.has(m)); refresh(); });
     $('#siMin').oninput = debounce(() => { S.siMin = $('#siMin').value === '' ? null : +$('#siMin').value; refresh(); }, 300);
     $('#siMax').oninput = debounce(() => { S.siMax = $('#siMax').value === '' ? null : +$('#siMax').value; refresh(); }, 300);
     $('#q').oninput = debounce(() => { S.q = $('#q').value.trim(); refresh(); }, 300);
     $('#btnReset').onclick = () => {
-      S.y0 = Y_MIN; S.y1 = Y_MAX; S.months.clear(); S.siMin = S.siMax = null; S.q = ''; S.regSector = null;
-      GROUPS.forEach(([k]) => S.excl[k].clear());
+      S.y0 = Y_MIN; S.y1 = Y_MAX; S.siMin = S.siMax = null; S.q = ''; S.regSector = null;
+      COMBO_K.forEach(k => S.excl[k].clear());
       $('#y0').value = S.y0; $('#y1').value = S.y1; $('#siMin').value = ''; $('#siMax').value = ''; $('#q').value = '';
-      $$('#months button').forEach(b => b.classList.remove('off'));
       refresh();
     };
-    initCombos(); renderGroups();
+    initCombos(); initPliegues();
   }
-  // ---------- Territorio: un desplegable con buscador por nivel (región, provincia, comuna) ----------
-  const TERR = {
+  // ---------- Un desplegable con buscador por filtro; región, provincia y comuna van en cascada ----------
+  const COMBO = {
+    mes: { label: 'Meses', todas: 'Todos los meses', plural: 'meses', en: '#cbMes' },
     reg: { label: 'Región', todas: 'Todas las regiones', plural: 'regiones' },
     prov: { label: 'Provincia', todas: 'Todas las provincias', plural: 'provincias' },
-    com: { label: 'Comuna', todas: 'Todas las comunas', plural: 'comunas' }
+    com: { label: 'Comuna', todas: 'Todas las comunas', plural: 'comunas' },
+    tb: { todas: 'Todos los tipos de bosque', plural: 'tipos de bosque' },
+    ti: { todas: 'Todas las infracciones', plural: 'infracciones' },
+    tf: { todas: 'Todas las actividades', plural: 'actividades' },
+    sub: { todas: 'Todos los subtipos', plural: 'subtipos' },
+    ori: { todas: 'Todos los orígenes', plural: 'orígenes' },
+    est: { todas: 'Todos los estados', plural: 'estados' },
+    ofi: { todas: 'Todas las oficinas', plural: 'oficinas' },
+    qg: { todas: 'Todas las calidades', plural: 'calidades' }
   };
-  const TERR_K = Object.keys(TERR), combo = {};
-  let cntTerr = { reg: new Map(), prov: new Map(), com: new Map() };
+  GROUPS.forEach(([k, label]) => { COMBO[k].label = label; COMBO[k].en = CASCADE.has(k) ? '#cbTerritorio' : '#cbTipos'; });
+  const TERR_K = ['reg', 'prov', 'com'], COMBO_K = Object.keys(COMBO), combo = {};
+  let conteo = Object.fromEntries(COMBO_K.map(k => [k, new Map()]));
   const sinTilde = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const regDe = (k, v) => k === 'prov' ? PROV_REG[v] : regOfCom(v);
-  /** Valores elegidos en un nivel; vacío = todos. */
+  /** Filtros cuyas opciones dependen de k: los niveles territoriales inferiores y, para la región, la oficina. */
+  const dependientes = k => CASCADE.has(k) ? TERR_K.slice(TERR_K.indexOf(k) + 1).concat(k === 'reg' ? 'ofi' : []) : [];
+  /** Valores elegidos en un filtro; vacío = todos. */
   const elegidos = k => S.excl[k].size ? visibleValues(k).filter(v => !S.excl[k].has(v)) : [];
-  /** Fija los valores de un nivel y conserva de los niveles inferiores sólo lo que siga siendo compatible. */
+  /** Fija los valores de un filtro y conserva de los que dependen de él sólo lo que siga siendo compatible. */
   function elegir(k, vals) {
-    const inferiores = TERR_K.slice(TERR_K.indexOf(k) + 1).map(j => [j, elegidos(j)]);
+    const inferiores = dependientes(k).map(j => [j, elegidos(j)]);
     const fijar = (j, vs) => { const ok = new Set(vs); S.excl[j] = new Set(ok.size ? groupValues[j].filter(v => !ok.has(v)) : []); };
     fijar(k, vals);
     inferiores.forEach(([j, vs]) => { const vis = new Set(visibleValues(j)); fijar(j, vs.filter(v => vis.has(v))); });
@@ -820,15 +832,15 @@
     return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(o => o[2]);
   }
   function initCombos() {
-    $('#territorio').innerHTML = TERR_K.map(k => `
+    COMBO_K.forEach(k => $(COMBO[k].en).insertAdjacentHTML('beforeend', `
       <div class="combo" data-k="${k}">
-        <label for="cb-${k}">${TERR[k].label} <small class="muted"></small></label>
+        <label for="cb-${k}">${COMBO[k].label} <small class="muted"></small></label>
         <div class="cb-caja"><input type="text" id="cb-${k}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="cbl-${k}" autocomplete="off" spellcheck="false">
-          <button type="button" class="cb-x" tabindex="-1" aria-label="Quitar filtro: ${TERR[k].label}" title="Quitar filtro" hidden>×</button><span class="cb-v" aria-hidden="true"></span></div>
-        <div class="cb-panel" hidden><div class="cb-lista" id="cbl-${k}" role="listbox" aria-multiselectable="true" aria-label="${TERR[k].label}"></div>
+          <button type="button" class="cb-x" tabindex="-1" aria-label="Quitar filtro: ${COMBO[k].label}" title="Quitar filtro" hidden>×</button><span class="cb-v" aria-hidden="true"></span></div>
+        <div class="cb-panel" hidden><div class="cb-lista" id="cbl-${k}" role="listbox" aria-multiselectable="true" aria-label="${COMBO[k].label}"></div>
           <div class="cb-pie">Clic en el nombre: sólo ese. Casilla: agregar varios.</div></div>
-      </div>`).join('');
-    TERR_K.forEach(k => {
+      </div>`));
+    COMBO_K.forEach(k => {
       const el = $(`.combo[data-k="${k}"]`), inp = el.querySelector('input'), panel = el.querySelector('.cb-panel'), lista = el.querySelector('.cb-lista');
       const c = combo[k] = { el, inp, panel, lista, abierto: false, act: -1, ops: [] };
       const abrir = () => {
@@ -860,7 +872,7 @@
   }
   /** Actualiza el texto del desplegable y, si está abierto, su lista de opciones. */
   function renderCombo(k) {
-    const c = combo[k], T = TERR[k], sel = elegidos(k), vis = visibleValues(k);
+    const c = combo[k], T = COMBO[k], sel = elegidos(k), vis = visibleValues(k);
     c.el.querySelector('label small').textContent = vis.length < groupValues[k].length ? `(${vis.length} de ${groupValues[k].length})` : '';
     c.el.querySelector('.cb-x').hidden = !sel.length;
     c.el.classList.toggle('con', sel.length > 0);
@@ -868,7 +880,7 @@
     if (!c.abierto) {
       c.inp.value = !sel.length ? '' : sel.length === 1 ? labelOf(k, sel[0]) : `${sel.length} ${T.plural}`;
       // Sin elección propia, pero acotado por un nivel inferior: se indica a qué región o provincia corresponde
-      const inf = TERR_K.slice(TERR_K.indexOf(k) + 1).some(j => S.excl[j].size);
+      const inf = dependientes(k).some(j => j !== 'ofi' && S.excl[j].size);
       const de = inf && S.scope ? [...new Set(S.scope.coms.map(x => k === 'reg' ? regOfCom(x) : COM_PROV[x]))] : [];
       c.inp.placeholder = de.length === 1 ? labelOf(k, de[0]) : T.todas;
       c.inp.removeAttribute('aria-activedescendant');
@@ -877,14 +889,14 @@
     c.inp.placeholder = 'Escriba para buscar…';
     const q = c.inp.value.trim(), vals = coincidencias(k, q), elegido = new Set(sel);
     c.ops = q ? vals : [null].concat(vals);
-    const varias = k !== 'reg' && new Set(vals.map(v => regDe(k, v))).size > 1;
+    const varias = (k === 'prov' || k === 'com') && new Set(vals.map(v => regDe(k, v))).size > 1;
     const marcar = t => { const n = sinTilde(t), s = sinTilde(q), p = s && n.length === t.length ? n.indexOf(s) : -1; return p < 0 ? esc(t) : esc(t.slice(0, p)) + '<mark>' + esc(t.slice(p, p + s.length)) + '</mark>' + esc(t.slice(p + s.length)); };
     let grupo = null;
     const y = c.lista.scrollTop;
     c.lista.innerHTML = c.ops.map((v, i) => {
       const id = `cbl-${k}-${i}`, act = i === c.act ? ' act' : '';
       if (v == null) return `<div class="cb-op todas${act}" id="${id}" data-i="${i}" role="option" aria-selected="${!sel.length}"><span></span><span>${T.todas}</span></div>`;
-      const n = cntTerr[k].get(v) || 0, g = varias ? regDe(k, v) : null;
+      const n = conteo[k].get(v) || 0, g = varias ? regDe(k, v) : null;
       const cab = varias && !q && g !== grupo ? `<div class="cb-gr" role="presentation">${esc(rn(g))}</div>` : ''; grupo = g;
       return `${cab}<div class="cb-op${act}${n ? '' : ' zero'}" id="${id}" data-i="${i}" role="option" aria-selected="${elegido.has(v)}"><span class="ck" title="Agregar o quitar"></span><span>${marcar(labelOf(k, v))}${varias && q ? ` <small>${esc(rn(g))}</small>` : ''}</span><span class="c">${fmt(n)}</span></div>`;
     }).join('') || `<div class="cb-nada">Sin coincidencias${vis.length < groupValues[k].length ? ' en el territorio elegido' : ''}</div>`;
@@ -892,7 +904,6 @@
     if (c.act >= 0 && c.act < c.ops.length) c.inp.setAttribute('aria-activedescendant', `cbl-${k}-${c.act}`); else c.inp.removeAttribute('aria-activedescendant');
   }
 
-  const collapsed = new Set(['sub', 'ori', 'est', 'ofi']);
   /** Valores visibles de un grupo según la cascada Región → Provincia → Comuna (y oficina por región). */
   function visibleValues(k) {
     const R = S.excl.reg, P = S.excl.prov;
@@ -901,60 +912,50 @@
     if (k === 'ofi') return groupValues.ofi.filter(o => !R.size || [...(OFI_REG[o] || [])].some(g => !R.has(g)));
     return groupValues[k];
   }
-  function renderGroups() {
-    $('#groups').innerHTML = GROUPS.filter(([k]) => !CASCADE.has(k)).map(([k, label]) => {
-      const vals = visibleValues(k), hid = groupValues[k].length - vals.length;
-      return `
-      <section class="fgroup" data-g="${k}">
-        <h3><span>${label}${hid ? ` <small class="muted">(${vals.length} de ${groupValues[k].length})</small>` : ''}</span><span class="tog">${collapsed.has(k) ? 'mostrar' : 'todos · ninguno'}</span></h3>
-        <div class="opts" ${collapsed.has(k) ? 'hidden' : ''}>${vals.map(v => `
-          <label class="opt"><input type="checkbox" value="${esc(v)}" ${S.excl[k].has(v) ? '' : 'checked'}><span>${esc(labelOf(k, v))}</span><span class="c" data-c="${esc(v)}"></span></label>`).join('')}
-        </div>
-      </section>`;
-    }).join('');
-    $$('#groups .fgroup').forEach(sec => {
-      const k = sec.dataset.g;
-      sec.querySelector('h3').onclick = e => {
-        const opts = sec.querySelector('.opts');
-        if (opts.hidden) { opts.hidden = false; collapsed.delete(k); e.currentTarget.querySelector('.tog').textContent = 'todos · ninguno'; return; }
-        const vals = visibleValues(k), all = vals.some(v => S.excl[k].has(v));
-        vals.forEach(v => all ? S.excl[k].delete(v) : S.excl[k].add(v));
-        sec.querySelectorAll('input').forEach(i => { i.checked = all; });
-        refresh();
-      };
-      sec.querySelectorAll('input').forEach(inp => inp.onchange = () => {
-        const v = groupValues[k].find(x => String(x) === inp.value);
-        inp.checked ? S.excl[k].delete(v) : S.excl[k].add(v);
-        refresh();
-      });
-    });
-  }
-  /** Conteos por valor de cada grupo, en una sola pasada (cada grupo ignora su propio filtro). */
+  /** Conteos por opción en una sola pasada. Cada filtro ignora su propia selección; en el territorio, cada nivel
+      respeta los superiores e ignora los inferiores (al elegir, éstos se ajustan). */
   function updateGroupCounts() {
-    const cnt = {}; GROUPS.forEach(([k]) => { cnt[k] = new Map(); });
-    const inc = (k, v) => cnt[k].set(v, (cnt[k].get(v) || 0) + 1);
+    conteo = Object.fromEntries(COMBO_K.map(k => [k, new Map()]));
+    const inc = (k, v) => conteo[k].set(v, (conteo[k].get(v) || 0) + 1);
+    const otros = COMBO_K.filter(k => !CASCADE.has(k)), val = (k, r) => k === 'mes' ? r.m : r[k];
     for (const r of D) {
-      if (!passesBase(r)) continue;
-      let fail = null, nf = 0;
-      for (const [k] of GROUPS) if (S.excl[k].size && S.excl[k].has(r[k])) { nf++; fail = k; if (nf > 1) break; }
-      if (nf === 0) { for (const [k] of GROUPS) inc(k, r[k]); }
-      else if (nf === 1) inc(fail, r[fail]);
+      if (!passesBase(r, true)) continue;
+      let falla = null, nf = 0;
+      for (const k of otros) if (S.excl[k].has(val(k, r))) { falla = k; if (++nf > 1) break; }
+      if (nf > 1) continue;
+      let enTerr = true;
+      for (const k of TERR_K) { if (!nf) inc(k, r[k]); if (S.excl[k].has(r[k])) { enTerr = false; break; } }
+      if (!enTerr) continue;
+      if (nf) inc(falla, val(falla, r)); else for (const k of otros) inc(k, val(k, r));
     }
-    // Territorio: cada nivel respeta los superiores e ignora los inferiores (al elegir, éstos se ajustan)
-    cntTerr = { reg: new Map(), prov: new Map(), com: new Map() };
-    const otros = GROUPS.map(([k]) => k).filter(k => !CASCADE.has(k) && S.excl[k].size);
-    for (const r of D) {
-      if (!passesBase(r) || otros.some(k => S.excl[k].has(r[k]))) continue;
-      for (const k of TERR_K) { cntTerr[k].set(r[k], (cntTerr[k].get(r[k]) || 0) + 1); if (S.excl[k].has(r[k])) break; }
-    }
-    TERR_K.forEach(renderCombo);
-    GROUPS.forEach(([k]) => {
-      const byStr = new Map(); cnt[k].forEach((c, v) => byStr.set(String(v), c));   // búsqueda por texto, sin find() por opción
-      $$(`#groups .fgroup[data-g="${k}"] .opt`).forEach(o => {
-        const c = byStr.get(o.querySelector('input').value) || 0;
-        o.querySelector('.c').textContent = fmt(c); o.classList.toggle('zero', c === 0);
-      });
-    });
+    COMBO_K.forEach(renderCombo); renderPliegues();
+  }
+  // ---------- Columna y secciones plegables (se recuerda en este navegador) ----------
+  const PLIEGUE = 'visor.filtros.plegado';
+  function plegarColumna(si) {
+    $('.layout').classList.toggle('sin-filtros', si);
+    const b = $('#btnPlegar'); b.setAttribute('aria-expanded', String(!si)); b.title = si ? 'Mostrar los filtros' : 'Ocultar los filtros';
+    map.resize();
+  }
+  function initPliegues() {
+    const secs = $$('#filters details.fsec');
+    let g = {}; try { g = JSON.parse(localStorage.getItem(PLIEGUE)) || {}; } catch (e) { /* sin almacenamiento: todo abierto */ }
+    secs.forEach(d => { if (g[d.id]) d.open = false; });
+    plegarColumna(!!g.columna);
+    const guardar = () => {
+      const o = { columna: $('.layout').classList.contains('sin-filtros') }; secs.forEach(d => { o[d.id] = !d.open; });
+      try { localStorage.setItem(PLIEGUE, JSON.stringify(o)); } catch (e) { /* sin almacenamiento */ }
+    };
+    secs.forEach(d => d.addEventListener('toggle', guardar));
+    $('#btnPlegar').onclick = () => { plegarColumna(!$('.layout').classList.contains('sin-filtros')); guardar(); };
+  }
+  /** N° de filtros activos por sección y en total: se ve aunque la sección o la columna estén plegadas. */
+  function renderPliegues() {
+    const n = { secPeriodo: (S.y0 !== Y_MIN || S.y1 !== Y_MAX ? 1 : 0), secTerritorio: 0, secTipos: 0, secOtros: (S.siMin != null || S.siMax != null ? 1 : 0) + (S.q ? 1 : 0) };
+    COMBO_K.forEach(k => { if (elegidos(k).length) n[k === 'mes' ? 'secPeriodo' : CASCADE.has(k) ? 'secTerritorio' : 'secTipos']++; });
+    let t = 0;
+    Object.entries(n).forEach(([id, v]) => { t += v; $(`#${id} .n-act`).textContent = v ? `${v} activo${v > 1 ? 's' : ''}` : ''; });
+    $('#nActivos').textContent = t || '';
   }
   function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
@@ -1166,7 +1167,6 @@
     const t0 = performance.now();
     const prev = S.scope, sc = computeScope(), scopeCambio = !prev || prev.key !== sc.key;
     S.scope = sc;
-    if (scopeCambio) renderGroups();
     if (S.secMode === 'hex') S.h3Res = pickRes(sc, !prev || prev.nivel !== sc.nivel);
     const want = S.secMode + ':' + S.h3Res + ':' + (S.secMode === 'hex' ? sc.key : '');
     if (want !== S.builtKey) buildSectors();
@@ -1291,7 +1291,7 @@
       const keep = visibleValues(k).filter(v => !S.excl[k].has(v));
       parts.push(`${l}: ${keep.length > 12 ? keep.length + ' seleccionadas' : keep.map(v => labelOf(k, v)).join(', ') || 'ninguno'}`);
     });
-    if (S.months.size) parts.push('Meses excluidos: ' + [...S.months].sort((a, b) => a - b).map(m => MESES_L[m - 1]).join(', '));
+    if (S.excl.mes.size) parts.push('Meses: ' + elegidos('mes').map(m => MESES_L[m - 1]).join(', '));
     if (S.siMin != null) parts.push(`Sup. infraccionada ≥ ${S.siMin} ha`); if (S.siMax != null) parts.push(`Sup. infraccionada ≤ ${S.siMax} ha`);
     if (S.q) parts.push(`Búsqueda: «${S.q}»`);
     return parts;
