@@ -32,7 +32,7 @@ CONTENIDO
 
 ACTUALIZAR LOS DATOS
 Requisitos (una vez): Python 3 y
-    py -m pip install --user pandas numpy openpyxl shapely pyproj pyshp
+    py -m pip install --user pandas numpy openpyxl "shapely>=2.2" pyproj pyshp
 Los archivos de origen van en la carpeta datos/ (no se sube al repositorio):
     datos/fiscalizaciones_nacional.xlsx   planilla SAFF (hojas «Detalle» y «Coordenadas»)
     datos/comunas.zip                     shapefile «División comunal» de la Mapoteca BCN
@@ -41,6 +41,7 @@ Los archivos de origen van en la carpeta datos/ (no se sube al repositorio):
     py herramientas/generar_cartografia.py datos/comunas.zip --salida js/
    Genera js/comunas_bcn.js (346 comunas) y js/regiones_bcn.js (16 regiones), en WGS 84,
    simplificadas (~100 m) y sin la Antártica. También crea las siglas de 3 letras por comuna.
+   El contorno regional reutiliza los vértices de las comunas: los dos archivos van siempre juntos.
 
 2) Fiscalizaciones (tarda ~40 s):
     py herramientas/generar_datos.py datos/fiscalizaciones_nacional.xlsx --comunas datos/comunas.zip --salida js/

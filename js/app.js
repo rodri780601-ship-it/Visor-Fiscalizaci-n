@@ -428,13 +428,17 @@
   // =====================================================================
   //  MAPA
   // =====================================================================
+  const CANVAS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
   const RASTER = {
     esritopo: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'], attribution: 'Mapa © Esri y colaboradores', maxzoom: 19 },
     esristreet: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'], attribution: 'Mapa © Esri y colaboradores', maxzoom: 19 },
     sat: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], attribution: 'Imágenes © Esri, Maxar, Earthstar Geographics', maxzoom: 19 },
     topo: { tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'], attribution: '© OpenStreetMap, SRTM · estilo © OpenTopoMap (CC-BY-SA)', maxzoom: 17 },
-    dark: { tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png', 'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'], attribution: '© OpenStreetMap © CARTO', maxzoom: 19 },
-    light: { tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png', 'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png'], attribution: '© OpenStreetMap © CARTO', maxzoom: 19 },
+    // Grises de Esri (sin clave): la base no trae nombres; van en una segunda capa (-ref) que se enciende junto con ella
+    dark: { tiles: [CANVAS + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'], attribution: 'Mapa © Esri y colaboradores', maxzoom: 16 },
+    'dark-ref': { tiles: [CANVAS + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], attribution: 'Mapa © Esri y colaboradores', maxzoom: 16 },
+    light: { tiles: [CANVAS + 'World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'], attribution: 'Mapa © Esri y colaboradores', maxzoom: 16 },
+    'light-ref': { tiles: [CANVAS + 'World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'], attribution: 'Mapa © Esri y colaboradores', maxzoom: 16 },
     osm: { tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attribution: '© OpenStreetMap contributors', maxzoom: 19 }
   };
   const sources = {};
@@ -482,8 +486,9 @@
     const ancho = (...p) => ['interpolate', ['linear'], ['zoom'], ...p], unir = { 'line-join': 'round', 'line-cap': 'round' };
     map.addLayer({ id: 'com-halo', type: 'line', source: 'comunas', minzoom: 5.5, layout: unir, paint: { 'line-width': ancho(5.5, 1.6, 8, 4, 12, 6), 'line-opacity': 0.8 } });
     map.addLayer({ id: 'com-line', type: 'line', source: 'comunas', minzoom: 5.5, layout: unir, paint: { 'line-width': ancho(5.5, 0.6, 8, 1.6, 12, 2.4), 'line-opacity': 0.9 } });
-    map.addLayer({ id: 'reg-halo', type: 'line', source: 'regiones', layout: unir, paint: { 'line-width': ancho(3, 1.2, 5, 2.2, 8, 5, 12, 7), 'line-opacity': ancho(4, 0.6, 6, 0.85) } });
-    map.addLayer({ id: 'reg-line', type: 'line', source: 'regiones', layout: unir, paint: { 'line-width': ancho(3, 0.6, 5, 1.1, 8, 2.5, 12, 3.6), 'line-opacity': ancho(4, 0.65, 6, 1) } });
+    const regDet = ['any', ['!', ['has', 'detalle']], ['>=', ['zoom'], 7]];   // islas menores de 10 km²: sólo de cerca
+    map.addLayer({ id: 'reg-halo', type: 'line', source: 'regiones', filter: regDet, layout: unir, paint: { 'line-width': ancho(3, 1.2, 5, 2.2, 8, 5, 12, 7), 'line-opacity': ancho(4, 0.6, 6, 0.85) } });
+    map.addLayer({ id: 'reg-line', type: 'line', source: 'regiones', filter: regDet, layout: unir, paint: { 'line-width': ancho(3, 0.6, 5, 1.1, 8, 2.5, 12, 3.6), 'line-opacity': ancho(4, 0.65, 6, 1) } });
     colorLimites($('#basemap').value);
     map.addLayer({ id: 'sec-gap', type: 'line', source: 'sectors', filter: ['==', ['get', 'gap'], 1], paint: { 'line-color': '#ffd25e', 'line-width': 2, 'line-dasharray': [2, 1.2] } });
     map.addLayer({ id: 'heat', type: 'heatmap', source: 'recs-heat', layout: { visibility: 'none' }, paint: {
@@ -565,7 +570,7 @@
   }
 
   function setBasemap(k) {
-    map.getStyle().layers.filter(l => l.id.startsWith('bm-')).forEach(l => map.setLayoutProperty(l.id, 'visibility', l.id === 'bm-' + k ? 'visible' : 'none'));
+    map.getStyle().layers.filter(l => l.id.startsWith('bm-')).forEach(l => map.setLayoutProperty(l.id, 'visibility', l.id === 'bm-' + k || l.id === 'bm-' + k + '-ref' ? 'visible' : 'none'));
     colorLimites(k);
   }
   /** Límites oscuros con halo blanco sobre mapas claros; al revés sobre el mapa oscuro y las imágenes satelitales. */
