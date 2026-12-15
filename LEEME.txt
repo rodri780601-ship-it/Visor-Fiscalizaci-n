@@ -11,7 +11,9 @@ CÓMO ABRIRLO
 CONTENIDO
 - Filtros: región (de norte a sur), provincia y comuna en cascada; período, meses, superficie,
   tipo de bosque, infracción, actividad, subtipo, origen, estado, oficina, calidad de las
-  coordenadas y búsqueda por N° de informe. El botón «sólo» deja un único valor.
+  coordenadas y búsqueda por N° de informe. Región, provincia y comuna son desplegables con
+  buscador: escriba parte del nombre (sin importar tildes) y elija entre las coincidencias;
+  con las casillas se agregan varios.
 - Mapa con vista inicial de Chile continental y recuadros para Isla de Pascua y Juan Fernández.
   Capas de regiones (contorno), comunas (contorno desde zoom 7, relleno opcional), puntos
   agrupados con conteo a escala nacional e individuales desde zoom 10, y mapa de calor.

@@ -765,9 +765,114 @@
       $$('#months button').forEach(b => b.classList.remove('off'));
       refresh();
     };
-    renderGroups();
+    initCombos(); renderGroups();
   }
-  const collapsed = new Set(['prov', 'com', 'sub', 'ori', 'est', 'ofi']);
+  // ---------- Territorio: un desplegable con buscador por nivel (región, provincia, comuna) ----------
+  const TERR = {
+    reg: { label: 'Región', todas: 'Todas las regiones', plural: 'regiones' },
+    prov: { label: 'Provincia', todas: 'Todas las provincias', plural: 'provincias' },
+    com: { label: 'Comuna', todas: 'Todas las comunas', plural: 'comunas' }
+  };
+  const TERR_K = Object.keys(TERR), combo = {};
+  let cntTerr = { reg: new Map(), prov: new Map(), com: new Map() };
+  const sinTilde = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const regDe = (k, v) => k === 'prov' ? PROV_REG[v] : regOfCom(v);
+  /** Valores elegidos en un nivel; vacío = todos. */
+  const elegidos = k => S.excl[k].size ? visibleValues(k).filter(v => !S.excl[k].has(v)) : [];
+  /** Fija los valores de un nivel y conserva de los niveles inferiores sólo lo que siga siendo compatible. */
+  function elegir(k, vals) {
+    const inferiores = TERR_K.slice(TERR_K.indexOf(k) + 1).map(j => [j, elegidos(j)]);
+    const fijar = (j, vs) => { const ok = new Set(vs); S.excl[j] = new Set(ok.size ? groupValues[j].filter(v => !ok.has(v)) : []); };
+    fijar(k, vals);
+    inferiores.forEach(([j, vs]) => { const vis = new Set(visibleValues(j)); fijar(j, vs.filter(v => vis.has(v))); });
+    refresh();
+  }
+  /** Coincidencias con lo escrito, sin distinguir tildes ni mayúsculas: primero las que empiezan igual, luego por palabra y el resto. */
+  function coincidencias(k, texto) {
+    const vals = visibleValues(k), q = sinTilde(texto).trim();
+    if (!q) return vals;
+    const junto = s => s.replace(/[^a-z0-9]/g, ''), qj = junto(q), out = [];
+    vals.forEach((v, i) => {
+      const n = sinTilde(labelOf(k, v)), largo = k === 'reg' ? sinTilde(rn(v, true)) : n, p = n.indexOf(q);
+      const rango = p === 0 ? 0 : p > 0 && /[^a-z0-9]/.test(n[p - 1]) ? 1 : p > 0 ? 2 : largo.includes(q) || (qj && junto(largo).includes(qj)) ? 3 : -1;
+      if (rango >= 0) out.push([rango, i, v]);
+    });
+    return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(o => o[2]);
+  }
+  function initCombos() {
+    $('#territorio').innerHTML = TERR_K.map(k => `
+      <div class="combo" data-k="${k}">
+        <label for="cb-${k}">${TERR[k].label} <small class="muted"></small></label>
+        <div class="cb-caja"><input type="text" id="cb-${k}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="cbl-${k}" autocomplete="off" spellcheck="false">
+          <button type="button" class="cb-x" tabindex="-1" aria-label="Quitar filtro: ${TERR[k].label}" title="Quitar filtro" hidden>×</button><span class="cb-v" aria-hidden="true"></span></div>
+        <div class="cb-panel" hidden><div class="cb-lista" id="cbl-${k}" role="listbox" aria-multiselectable="true" aria-label="${TERR[k].label}"></div>
+          <div class="cb-pie">Clic en el nombre: sólo ese. Casilla: agregar varios.</div></div>
+      </div>`).join('');
+    TERR_K.forEach(k => {
+      const el = $(`.combo[data-k="${k}"]`), inp = el.querySelector('input'), panel = el.querySelector('.cb-panel'), lista = el.querySelector('.cb-lista');
+      const c = combo[k] = { el, inp, panel, lista, abierto: false, act: -1, ops: [] };
+      const abrir = () => {
+        if (c.abierto) return;
+        c.abierto = true; c.act = -1; inp.value = ''; panel.hidden = false; inp.setAttribute('aria-expanded', 'true');
+        renderCombo(k); lista.scrollTop = 0; panel.scrollIntoView({ block: 'nearest' });
+      };
+      const cerrar = () => { c.abierto = false; panel.hidden = true; inp.setAttribute('aria-expanded', 'false'); renderCombo(k); };
+      const solo = v => { cerrar(); elegir(k, v == null ? [] : [v]); };
+      const alternar = v => { const e = elegidos(k); elegir(k, e.includes(v) ? e.filter(x => x !== v) : e.concat(v)); };
+      inp.onfocus = abrir; inp.onclick = abrir; inp.onblur = cerrar;
+      inp.oninput = () => { if (!c.abierto) { const t = inp.value; abrir(); inp.value = t; } c.act = inp.value.trim() ? 0 : -1; renderCombo(k); lista.scrollTop = 0; };
+      inp.onkeydown = e => {
+        if (e.key === 'Escape') { if (c.abierto) { e.preventDefault(); cerrar(); } return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault(); if (!c.abierto) return abrir();
+          c.act = Math.max(0, Math.min(c.ops.length - 1, c.act + (e.key === 'ArrowDown' ? 1 : -1))); renderCombo(k);
+          const a = lista.querySelector('.act'); if (a) a.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter') { e.preventDefault(); if (!c.abierto) abrir(); else if (c.act >= 0 && c.act < c.ops.length) solo(c.ops[c.act]); }
+      };
+      panel.onmousedown = e => e.preventDefault();   // el foco sigue en el cuadro de texto
+      lista.onclick = e => {
+        const o = e.target.closest('[data-i]'); if (!o) return;
+        const v = c.ops[+o.dataset.i];
+        if (v != null && e.target.closest('.ck')) alternar(v); else solo(v);
+      };
+      const x = el.querySelector('.cb-x'); x.onmousedown = e => e.preventDefault(); x.onclick = () => solo(null);
+    });
+  }
+  /** Actualiza el texto del desplegable y, si está abierto, su lista de opciones. */
+  function renderCombo(k) {
+    const c = combo[k], T = TERR[k], sel = elegidos(k), vis = visibleValues(k);
+    c.el.querySelector('label small').textContent = vis.length < groupValues[k].length ? `(${vis.length} de ${groupValues[k].length})` : '';
+    c.el.querySelector('.cb-x').hidden = !sel.length;
+    c.el.classList.toggle('con', sel.length > 0);
+    c.inp.title = sel.map(v => labelOf(k, v)).slice(0, 12).join(', ') + (sel.length > 12 ? '…' : '');
+    if (!c.abierto) {
+      c.inp.value = !sel.length ? '' : sel.length === 1 ? labelOf(k, sel[0]) : `${sel.length} ${T.plural}`;
+      // Sin elección propia, pero acotado por un nivel inferior: se indica a qué región o provincia corresponde
+      const inf = TERR_K.slice(TERR_K.indexOf(k) + 1).some(j => S.excl[j].size);
+      const de = inf && S.scope ? [...new Set(S.scope.coms.map(x => k === 'reg' ? regOfCom(x) : COM_PROV[x]))] : [];
+      c.inp.placeholder = de.length === 1 ? labelOf(k, de[0]) : T.todas;
+      c.inp.removeAttribute('aria-activedescendant');
+      return;
+    }
+    c.inp.placeholder = 'Escriba para buscar…';
+    const q = c.inp.value.trim(), vals = coincidencias(k, q), elegido = new Set(sel);
+    c.ops = q ? vals : [null].concat(vals);
+    const varias = k !== 'reg' && new Set(vals.map(v => regDe(k, v))).size > 1;
+    const marcar = t => { const n = sinTilde(t), s = sinTilde(q), p = s && n.length === t.length ? n.indexOf(s) : -1; return p < 0 ? esc(t) : esc(t.slice(0, p)) + '<mark>' + esc(t.slice(p, p + s.length)) + '</mark>' + esc(t.slice(p + s.length)); };
+    let grupo = null;
+    const y = c.lista.scrollTop;
+    c.lista.innerHTML = c.ops.map((v, i) => {
+      const id = `cbl-${k}-${i}`, act = i === c.act ? ' act' : '';
+      if (v == null) return `<div class="cb-op todas${act}" id="${id}" data-i="${i}" role="option" aria-selected="${!sel.length}"><span></span><span>${T.todas}</span></div>`;
+      const n = cntTerr[k].get(v) || 0, g = varias ? regDe(k, v) : null;
+      const cab = varias && !q && g !== grupo ? `<div class="cb-gr" role="presentation">${esc(rn(g))}</div>` : ''; grupo = g;
+      return `${cab}<div class="cb-op${act}${n ? '' : ' zero'}" id="${id}" data-i="${i}" role="option" aria-selected="${elegido.has(v)}"><span class="ck" title="Agregar o quitar"></span><span>${marcar(labelOf(k, v))}${varias && q ? ` <small>${esc(rn(g))}</small>` : ''}</span><span class="c">${fmt(n)}</span></div>`;
+    }).join('') || `<div class="cb-nada">Sin coincidencias${vis.length < groupValues[k].length ? ' en el territorio elegido' : ''}</div>`;
+    c.lista.scrollTop = y;
+    if (c.act >= 0 && c.act < c.ops.length) c.inp.setAttribute('aria-activedescendant', `cbl-${k}-${c.act}`); else c.inp.removeAttribute('aria-activedescendant');
+  }
+
+  const collapsed = new Set(['sub', 'ori', 'est', 'ofi']);
   /** Valores visibles de un grupo según la cascada Región → Provincia → Comuna (y oficina por región). */
   function visibleValues(k) {
     const R = S.excl.reg, P = S.excl.prov;
@@ -777,13 +882,13 @@
     return groupValues[k];
   }
   function renderGroups() {
-    $('#groups').innerHTML = GROUPS.map(([k, label]) => {
+    $('#groups').innerHTML = GROUPS.filter(([k]) => !CASCADE.has(k)).map(([k, label]) => {
       const vals = visibleValues(k), hid = groupValues[k].length - vals.length;
       return `
       <section class="fgroup" data-g="${k}">
         <h3><span>${label}${hid ? ` <small class="muted">(${vals.length} de ${groupValues[k].length})</small>` : ''}</span><span class="tog">${collapsed.has(k) ? 'mostrar' : 'todos · ninguno'}</span></h3>
         <div class="opts" ${collapsed.has(k) ? 'hidden' : ''}>${vals.map(v => `
-          <label class="opt"><input type="checkbox" value="${esc(v)}" ${S.excl[k].has(v) ? '' : 'checked'}><span>${esc(labelOf(k, v))}</span>${CASCADE.has(k) ? `<button class="only" data-only="${esc(v)}" title="Dejar sólo este valor">sólo</button>` : ''}<span class="c" data-c="${esc(v)}"></span></label>`).join('')}
+          <label class="opt"><input type="checkbox" value="${esc(v)}" ${S.excl[k].has(v) ? '' : 'checked'}><span>${esc(labelOf(k, v))}</span><span class="c" data-c="${esc(v)}"></span></label>`).join('')}
         </div>
       </section>`;
     }).join('');
@@ -802,7 +907,6 @@
         inp.checked ? S.excl[k].delete(v) : S.excl[k].add(v);
         refresh();
       });
-      sec.querySelectorAll('[data-only]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); selectOnly(k, groupValues[k].find(x => String(x) === b.dataset.only)); });
     });
   }
   /** Conteos por valor de cada grupo, en una sola pasada (cada grupo ignora su propio filtro). */
@@ -816,6 +920,14 @@
       if (nf === 0) { for (const [k] of GROUPS) inc(k, r[k]); }
       else if (nf === 1) inc(fail, r[fail]);
     }
+    // Territorio: cada nivel respeta los superiores e ignora los inferiores (al elegir, éstos se ajustan)
+    cntTerr = { reg: new Map(), prov: new Map(), com: new Map() };
+    const otros = GROUPS.map(([k]) => k).filter(k => !CASCADE.has(k) && S.excl[k].size);
+    for (const r of D) {
+      if (!passesBase(r) || otros.some(k => S.excl[k].has(r[k]))) continue;
+      for (const k of TERR_K) { cntTerr[k].set(r[k], (cntTerr[k].get(r[k]) || 0) + 1); if (S.excl[k].has(r[k])) break; }
+    }
+    TERR_K.forEach(renderCombo);
     GROUPS.forEach(([k]) => {
       const byStr = new Map(); cnt[k].forEach((c, v) => byStr.set(String(v), c));   // búsqueda por texto, sin find() por opción
       $$(`#groups .fgroup[data-g="${k}"] .opt`).forEach(o => {
