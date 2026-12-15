@@ -477,9 +477,14 @@
     map.addLayer({ id: 'com-fill', type: 'fill', source: 'comunas', paint: { 'fill-color': ['coalesce', ['feature-state', 'col'], '#000'], 'fill-opacity': ['case', ['boolean', ['feature-state', 'has'], false], 0.45, 0] } });
     map.addLayer({ id: 'sec-empty', type: 'fill', source: 'sectors', filter: ['==', ['get', 'on'], 0], paint: { 'fill-color': '#8a96a3', 'fill-opacity': 0.10, 'fill-outline-color': 'rgba(160,170,180,0.3)' } });
     map.addLayer({ id: 'sec-flat', type: 'fill', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'fill-color': ['get', 'col'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 13, 0.5] } });
-    map.addLayer({ id: 'sec-line', type: 'line', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'line-color': 'rgba(13,18,24,0.55)', 'line-width': 0.6 } });
-    map.addLayer({ id: 'com-line', type: 'line', source: 'comunas', minzoom: 7, paint: { 'line-color': '#f3f6f9', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 11, 1.8], 'line-opacity': 0.75 } });
-    map.addLayer({ id: 'reg-line', type: 'line', source: 'regiones', paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.2, 8, 2.8], 'line-opacity': 0.9 } });
+    map.addLayer({ id: 'sec-line', type: 'line', source: 'sectors', filter: ['==', ['get', 'on'], 1], paint: { 'line-color': 'rgba(150,62,20,0.45)', 'line-width': 0.6 } });
+    // Límites administrativos: cada línea va sobre un halo de color opuesto, para que se lea en cualquier mapa base
+    const ancho = (...p) => ['interpolate', ['linear'], ['zoom'], ...p], unir = { 'line-join': 'round', 'line-cap': 'round' };
+    map.addLayer({ id: 'com-halo', type: 'line', source: 'comunas', minzoom: 5.5, layout: unir, paint: { 'line-width': ancho(5.5, 1.6, 8, 4, 12, 6), 'line-opacity': 0.8 } });
+    map.addLayer({ id: 'com-line', type: 'line', source: 'comunas', minzoom: 5.5, layout: unir, paint: { 'line-width': ancho(5.5, 0.6, 8, 1.6, 12, 2.4), 'line-opacity': 0.9 } });
+    map.addLayer({ id: 'reg-halo', type: 'line', source: 'regiones', layout: unir, paint: { 'line-width': ancho(3, 1.2, 5, 2.2, 8, 5, 12, 7), 'line-opacity': ancho(4, 0.6, 6, 0.85) } });
+    map.addLayer({ id: 'reg-line', type: 'line', source: 'regiones', layout: unir, paint: { 'line-width': ancho(3, 0.6, 5, 1.1, 8, 2.5, 12, 3.6), 'line-opacity': ancho(4, 0.65, 6, 1) } });
+    colorLimites($('#basemap').value);
     map.addLayer({ id: 'sec-gap', type: 'line', source: 'sectors', filter: ['==', ['get', 'gap'], 1], paint: { 'line-color': '#ffd25e', 'line-width': 2, 'line-dasharray': [2, 1.2] } });
     map.addLayer({ id: 'heat', type: 'heatmap', source: 'recs-heat', layout: { visibility: 'none' }, paint: {
       'heatmap-weight': ['interpolate', ['linear'], ['get', 'si'], 0, 0.4, 5, 1],
@@ -561,6 +566,16 @@
 
   function setBasemap(k) {
     map.getStyle().layers.filter(l => l.id.startsWith('bm-')).forEach(l => map.setLayoutProperty(l.id, 'visibility', l.id === 'bm-' + k ? 'visible' : 'none'));
+    colorLimites(k);
+  }
+  /** Límites oscuros con halo blanco sobre mapas claros; al revés sobre el mapa oscuro y las imágenes satelitales. */
+  function colorLimites(k) {
+    const fondoOscuro = k === 'dark' || k === 'sat', halo = fondoOscuro ? '#0d1218' : '#ffffff';
+    const linea = fondoOscuro ? { reg: '#ffffff', com: '#e3e3e3' } : { reg: '#000000', com: '#2e2e2e' };   // neutros: los demás colores ya los usan puntos y sectores
+    ['com', 'reg'].forEach(t => {
+      if (!map.getLayer(t + '-line')) return;
+      map.setPaintProperty(t + '-line', 'line-color', linea[t]); map.setPaintProperty(t + '-halo', 'line-color', halo);
+    });
   }
 
   function updateMap() {
@@ -606,7 +621,7 @@
     vis('sec-flat', $('#lyHex').checked); vis('sec-line', $('#lyHex').checked);
     if (map.getLayer('sec-empty')) map.setLayerZoomRange('sec-empty', S.secMode === 'poly' ? 0 : (EMPTY_MINZOOM[S.h3Res] || 0), 24);
     vis('sec-empty', withEmpty && $('#lyHex').checked); vis('sec-gap', gapOn);
-    vis('com-line', $('#lyCom').checked); vis('com-fill', $('#lyCom').checked); vis('reg-line', $('#lyReg').checked);
+    vis('com-line', $('#lyCom').checked); vis('com-halo', $('#lyCom').checked); vis('reg-halo', $('#lyReg').checked); vis('com-fill', $('#lyCom').checked); vis('reg-line', $('#lyReg').checked);
     renderLegend();
   }
 

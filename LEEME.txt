@@ -15,7 +15,7 @@ CONTENIDO
   buscador: escriba parte del nombre (sin importar tildes) y elija entre las coincidencias;
   con las casillas se agregan varios.
 - Mapa con vista inicial de Chile continental y recuadros para Isla de Pascua y Juan Fernández.
-  Capas de regiones (contorno), comunas (contorno desde zoom 7, relleno opcional), puntos
+  Capas de regiones (contorno), comunas (contorno desde zoom 5,5, relleno opcional), puntos
   agrupados con conteo a escala nacional e individuales desde zoom 10, y mapa de calor.
 - Sectores: celdas H3 cuya resolución depende del alcance filtrado:
     nacional            resolución 5 (≈ 253 km²)
